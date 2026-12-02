@@ -25,16 +25,16 @@ window.Copilot = (function () {
     service: [
       ['Simulate incoming call', 'phone', 'call-start'],
       ['Book an appointment', 'calendar'],
-      ['Fix my workbays and technicians', 'tools'],
+      ['Fix my bays and technicians', 'tools'],
       ["What's coming up in the planner?", 'clock'],
       ['Any recommended work waiting for approval?', 'invoice'],
     ],
     bi: [
       ['How is my aftersales performing?', 'chart'],
-      ['Why is efficiency down at Branch 2?', 'report'],
-      ['Which technicians are under-utilised?', 'user'],
+      ['Why is efficiency down at Winter Park?', 'report'],
+      ['Which technicians are under-utilized?', 'user'],
       ['Where am I losing money?', 'invoice'],
-      ['Compare my branches', 'table'],
+      ['Compare my stores', 'table'],
     ],
   };
 
@@ -67,12 +67,12 @@ window.Copilot = (function () {
       : "That's done in the Service app. Open **Service** from Applications to do it there.";
   }
 
-  /** Service answers "What's coming up?" in the chat, from the diary, with no dashboard. */
+  /** Service answers "What's coming up?" in the chat, from the schedule, with no dashboard. */
   function capacityReply() {
     const c = window.Workshop.capacity();
     const avail = c.days.reduce((a, d) => a + d.avail, 0);
     const away = c.absentToday.length ? ` Away today: ${c.absentToday.join(', ')}.` : ' Nobody is away today.';
-    return `**${c.unallocated} jobs are unallocated** (${c.unallocatedHrs.toFixed(1)} hours), and ${c.unallocatedToday} of them are due today.${away} Over the next 14 days the diary has ${Math.round(avail).toLocaleString('en-GB')} technician hours available.`;
+    return `**${c.unallocated} jobs are unallocated** (${c.unallocatedHrs.toFixed(1)} hours), and ${c.unallocatedToday} of them are due today.${away} Over the next 14 days the schedule has ${Math.round(avail).toLocaleString('en-US')} technician hours available.`;
   }
 
   /**
@@ -99,7 +99,7 @@ window.Copilot = (function () {
       const jobs = c.unallocatedToday === 1 ? '1 unallocated job' : `${c.unallocatedToday} unallocated jobs`;
       const away = c.absentToday.length === 1 ? '1 technician' : `${c.absentToday.length} technicians`;
       today = `You have ${jobs} due today and ${away} away. What do you need?`;
-      safe = 'I can book appointments and plan improvements to the diary. The diary only changes when you approve, and you can undo it. I can\'t post anything.';
+      safe = 'I can book appointments and plan improvements to the schedule. The schedule only changes when you approve, and you can undo it. I can\'t post anything.';
     }
     return `<div class="c-empty"><h2><span>${hello}</span></h2>
       <p class="c-today">${today}</p>
@@ -149,10 +149,10 @@ window.Copilot = (function () {
     if (m.kind === 'booking-extras') return extrasHtml(m);
     if (m.kind === 'booking-suggestion') return suggestionHtml(m);
     if (m.kind === 'applied') {
-      return `<div class="ccard ${m.undone ? '' : 'is-done'}"><div class="c-result">${m.undone ? '' : `<span class="done-tick">${ic('check', 'sm')}</span>`}${m.undone ? 'Reversed.' : 'Done.'} ${m.count === 1 ? '1 change is' : `${m.count} changes are`} ${m.undone ? 'out of' : 'in'} the diary.</div>${m.undone ? '' : `<div class="sm">${esc(m.detail)}</div>`}
+      return `<div class="ccard ${m.undone ? '' : 'is-done'}"><div class="c-result">${m.undone ? '' : `<span class="done-tick">${ic('check', 'sm')}</span>`}${m.undone ? 'Reversed.' : 'Done.'} ${m.count === 1 ? '1 change is' : `${m.count} changes are`} ${m.undone ? 'out of' : 'in'} the schedule.</div>${m.undone ? '' : `<div class="sm">${esc(m.detail)}</div>`}
         <ul class="c-log">${m.log.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
         ${m.undone ? '' : '<div class="c-acts"><button class="btn s" data-a="plan-undo">Undo all</button></div>'}
-        <div class="safe">${ic('info', 'sm')}${m.byAgent ? `Booked by the AI agent after ${esc(m.byAgent)} said yes on the call.` : 'Approved by you at 09:42.'} Sample diary, so nothing leaves this demo.</div></div>`;
+        <div class="safe">${ic('info', 'sm')}${m.byAgent ? `Booked by the AI agent after ${esc(m.byAgent)} said yes on the call.` : 'Approved by you at 9:42 AM.'} Sample schedule, so nothing leaves this demo.</div></div>`;
     }
     if (m.kind === 'result') {
       const showing = m.seq === S.resultSeq && window.App.view() === 'dashboard';
@@ -292,7 +292,7 @@ window.Copilot = (function () {
     r.querySelector('.send').disabled = S.busy || !!S.agent || !q.value.trim();
     r.querySelector('[data-a="chat-new"]').classList.toggle('hide', !S.messages.length);
     const fine = r.querySelector('.chat-fine');
-    fine.textContent = S.mode === 'bi' ? 'Sample data. Reports don\'t change anything.' : 'Sample data. The diary only changes when you approve.';
+    fine.textContent = S.mode === 'bi' ? 'Sample data. Reports don\'t change anything.' : 'Sample data. The schedule only changes when you approve.';
     fine.classList.toggle('gone', !S.messages.length);
 
     if (scroll || added) {
@@ -318,9 +318,9 @@ window.Copilot = (function () {
 
   function placeholderText() {
     if (S.agent) return 'The AI agent is using the copilot on a call';
-    if (S.mode === 'bi') return window.App.view() === 'dashboard' ? 'Ask a follow-up, like "Just Branch 2"' : 'Ask about your aftersales';
+    if (S.mode === 'bi') return window.App.view() === 'dashboard' ? 'Ask a follow-up, like "Just Winter Park"' : 'Ask about your aftersales';
     if (window.App.view() === 'plan') return 'Say "do it" to approve, or ask something else';
-    return 'Book an appointment, or ask about the diary';
+    return 'Book an appointment, or ask about the schedule';
   }
 
   function contextLabel() {
@@ -353,7 +353,7 @@ window.Copilot = (function () {
       <div class="chat-b" id="chat-b" aria-live="polite"></div>
       <form class="chat-f" id="chat-f"><button type="button" class="chat-jump" data-a="chat-jump" tabindex="-1">${ic('dn', 'sm')}Latest</button>
         <div class="cmp"><textarea id="chat-q" name="q" rows="1" placeholder="${esc(placeholderText())}" autocomplete="off" aria-label="Message"></textarea><button class="send" aria-label="Send" title="Send" disabled>${ic('up')}</button></div>
-        <p class="chat-fine">Sample data. The diary only changes when you approve.</p></form>`;
+        <p class="chat-fine">Sample data. The schedule only changes when you approve.</p></form>`;
     const form = root().querySelector('#chat-f');
     const q = form.querySelector('#chat-q');
     form.addEventListener('submit', (e) => {
@@ -428,13 +428,13 @@ window.Copilot = (function () {
     dashboard(state, spec) {
       if (spec.forward) {
         const c = window.Workshop.capacity();
-        return ['Reading the Branch 1 main diary', `Found ${c.unallocated} unallocated jobs and ${c.allocated} allocated`, `Laying out ${spec.widgets.length} cards`];
+        return ['Reading the Orlando main schedule', `Found ${c.unallocated} unallocated jobs and ${c.allocated} allocated`, `Laying out ${spec.widgets.length} cards`];
       }
       const f = Intent.filterOf(state);
       const cur = AS.summary(f);
       const pr = AS.prevRange(state.range, state.compare);
       return [
-        `Reading ${cur.jobs.toLocaleString('en-GB')} job cards, ${AS.rangeText(state.range)}`,
+        `Reading ${cur.jobs.toLocaleString('en-US')} job cards, ${AS.rangeText(state.range)}`,
         pr ? `Comparing with ${AS.rangeText(pr)}` : 'No earlier period to compare with',
         `Laying out ${spec.widgets.length} cards for this question`,
       ];
@@ -463,14 +463,14 @@ window.Copilot = (function () {
         kind = 'reply';
         S.messages.push({ role: 'a', text: crossReply(app) });
       } else if (isCapacity(result)) {
-        S.messages.push({ role: 'a', text: capacityReply(), chips: ['Fix my workbays and technicians', 'Book an appointment'] });
+        S.messages.push({ role: 'a', text: capacityReply(), chips: ['Fix my bays and technicians', 'Book an appointment'] });
       } else if (result.kind === 'reply') {
         S.messages.push({ role: 'a', text: result.text, chips: chipsFor(result.chips), planner: result.planner && S.mode === 'service' });
       } else if (result.kind === 'optimise') {
         await buildPlan(result.focus);
       } else if (result.kind === 'approve') {
         if (S.plan && !S.plan.applied && S.plan.changes.length) await applyPlan();
-        else S.messages.push({ role: 'a', text: 'There\'s no plan waiting for approval.', chips: ['Fix my workbays and technicians'] });
+        else S.messages.push({ role: 'a', text: 'There\'s no plan waiting for approval.', chips: ['Fix my bays and technicians'] });
       } else if (result.kind === 'undo') {
         undoPlan();
       } else if (result.kind === 'book') {
@@ -537,14 +537,14 @@ window.Copilot = (function () {
   async function buildPlan(focus) {
     const snap = window.Workshop.snapshot();
     await runSteps([
-      `Reading ${snap.cards.length + snap.jobs.length} jobs and ${snap.holds.length} parked vehicles from the diary`,
+      `Reading ${snap.cards.length + snap.jobs.length} jobs and ${snap.holds.length} parked vehicles from the schedule`,
       `Checking ${snap.techs.length} technicians' shifts and absences, and ${snap.bays.length} bays`,
       'Working out the changes and testing them for clashes',
     ]);
     S.plan = window.Optimiser.create(focus);
     S.messages.push({ role: 'a', kind: 'plan', plan: S.plan });
     window.App.showPlan();
-    if (!S.plan.changes.length) S.messages.push({ role: 'a', text: "I can't find anything left to change in the diary right now. What's left needs a person, and it's listed on the plan." });
+    if (!S.plan.changes.length) S.messages.push({ role: 'a', text: "I can't find anything left to change in the schedule right now. What's left needs a person, and it's listed on the plan." });
   }
 
   /** The plan screen re-selects items, so it passes the new plan back here. */
@@ -610,7 +610,7 @@ window.Copilot = (function () {
       S.messages.filter((x) => x.kind === 'acquisition' && x.id === m.booking.id && x.state === 'waiting').forEach((x) => { x.state = 'withdrawn'; });
     }
     S.plan = null;
-    S.messages.push({ role: 'a', text: 'I\'ve put the diary back as it was.' });
+    S.messages.push({ role: 'a', text: 'I\'ve put the schedule back as it was.' });
     window.App.showPlanner();
     paint(true);
   }
@@ -643,7 +643,7 @@ window.Copilot = (function () {
   }
 
   const WINDOWS = [['asap', 'As soon as possible'], ['morning', 'Morning'], ['afternoon', 'Afternoon'],
-    ...Array.from({ length: 10 }, (_, i) => [String(8 + i), `From ${String(8 + i).padStart(2, '0')}:00`])];
+    ...Array.from({ length: 10 }, (_, i) => [String(8 + i), `From ${window.L.time(8 + i)}`])];
 
   function bookingFormHtml(m) {
     const f = m.form;
@@ -660,7 +660,7 @@ window.Copilot = (function () {
       <div class="bk-grid">
         ${field('customer', 'Customer', 'Name')}
         ${field('phone', 'Phone', 'Number')}
-        ${field('reg', 'Registration', 'e.g. SC20 UYT', 'plate-in')}
+        ${field('reg', 'License plate', 'e.g. LKW T47', 'plate-in')}
         ${field('vehicle', 'Make and model', 'e.g. Jaguar E-Pace')}
       </div>
       <div class="fold ${car ? 'on' : ''}"><div><div class="bk-match">${ic('check', 'sm')}<span>${car ? `${esc(car.registered.slice(0, 4))} ${esc(car.make)} ${esc(car.model)}, history found` : ''}</span></div></div></div>
@@ -675,8 +675,8 @@ window.Copilot = (function () {
 
   /* ---------- extras worth offering ---------- */
 
-  const gbp0 = (v) => `£${Math.round(v).toLocaleString('en-GB')}`;
-  const weekday = (iso) => AS.dateOf(AS.toN(iso)).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+  const dollars = (v) => window.L.money(v);
+  const weekday = (iso) => window.L.weekdayShort(iso);
   const picked = (x) => (x && x.ex.items ? x.ex.items.filter((i) => x.ticked.has(i.id)) : []);
   const needsOf = (items) => items.flatMap((i) => i.parts.map((p) => ({ part: p.part, qty: p.qty })));
 
@@ -694,10 +694,10 @@ window.Copilot = (function () {
     const body = `<div><b>${esc(i.name)}</b><div class="sm">${esc(i.reason)}</div>${tagHtml}</div>`;
     if (mode !== 'offer' || m.done) {
       const on = mode === 'offer' && m.ticked.has(i.id);
-      return `<div class="bx-item ${mode === 'offer' ? '' : 'off'}"><span class="bx-box ${on ? 'on' : ''}" aria-hidden="true">${ic('check')}</span>${body}<div class="bx-price">${mode === 'covered' ? '' : `${gbp0(i.price)}<span>+${i.hours.toFixed(1)} h</span>`}</div></div>`;
+      return `<div class="bx-item ${mode === 'offer' ? '' : 'off'}"><span class="bx-box ${on ? 'on' : ''}" aria-hidden="true">${ic('check')}</span>${body}<div class="bx-price">${mode === 'covered' ? '' : `${dollars(i.price)}<span>+${i.hours.toFixed(1)} h</span>`}</div></div>`;
     }
     const on = m.ticked.has(i.id);
-    return `<button class="bx-item" data-a="bx-tick" data-m="${m.id}" data-v="${esc(i.id)}" aria-pressed="${on}"><span class="bx-box ${on ? 'on' : ''}" aria-hidden="true">${ic('check')}</span>${body}<div class="bx-price">${gbp0(i.price)}<span>+${i.hours.toFixed(1)} h</span></div></button>`;
+    return `<button class="bx-item" data-a="bx-tick" data-m="${m.id}" data-v="${esc(i.id)}" aria-pressed="${on}"><span class="bx-box ${on ? 'on' : ''}" aria-hidden="true">${ic('check')}</span>${body}<div class="bx-price">${dollars(i.price)}<span>+${i.hours.toFixed(1)} h</span></div></button>`;
   }
 
   function extrasHtml(m) {
@@ -706,8 +706,8 @@ window.Copilot = (function () {
     if (!ex.car) return `<div class="ccard bx"><div class="sm">No history for ${esc(ex.reg || 'this car')}, so I can't suggest extras.</div>${go ? `<div class="c-acts">${go}</div>` : ''}</div>`;
     const car = ex.car;
     const [lastDate, lastMiles] = ex.lastVisit;
-    const head = `<div class="bx-car"><div><b>${esc(car.registered.slice(0, 4))} ${esc(car.make)} ${esc(car.model)}</b><span>Last in ${esc(window.Matching.dayShort(lastDate).split(' ').slice(1).join(' '))} ${esc(lastDate.slice(0, 4))} at ${lastMiles.toLocaleString('en-GB')} miles</span></div>
-      <label class="bx-miles"><span>${ex.estimated ? 'Estimated' : 'Mileage'}</span>${m.done ? `<b>${ex.estimated ? '~' : ''}${ex.mileage.toLocaleString('en-GB')}</b>` : `<input data-bx="mileage" data-m="${m.id}" value="${ex.mileage}" inputmode="numeric" aria-label="Current mileage">`}</label></div>`;
+    const head = `<div class="bx-car"><div><b>${esc(car.registered.slice(0, 4))} ${esc(car.make)} ${esc(car.model)}</b><span>Last in ${esc(window.L.dateMedium(lastDate))} at ${window.L.number(lastMiles)} miles</span></div>
+      <label class="bx-miles"><span>${ex.estimated ? 'Estimated' : 'Mileage'}</span>${m.done ? `<b>${ex.estimated ? '~' : ''}${ex.mileage.toLocaleString('en-US')}</b>` : `<input data-bx="mileage" data-m="${m.id}" value="${ex.mileage}" inputmode="numeric" aria-label="Current mileage">`}</label></div>`;
     const offer = ex.items;
     if (!offer.length && !ex.unavailable.length) {
       return `<div class="ccard bx">${head}<div class="sm">Nothing is due or outstanding on ${esc(ex.reg)}.${ex.covered.length ? ` ${esc(ex.covered.map((i) => i.name).join(', '))} ${ex.covered.length > 1 ? 'are' : 'is'} included in the ${esc(m.form.type.toLowerCase())}.` : ''}</div>${go ? `<div class="c-acts">${go}</div>` : ''}</div>`;
@@ -717,7 +717,7 @@ window.Copilot = (function () {
     const hidden = rest.length + ex.unavailable.length + ex.covered.length;
     const sel = picked(m);
     const hours = sel.reduce((a, i) => a + i.hours, 0);
-    const total = sel.length ? `<b>${sel.length} extra${sel.length > 1 ? 's' : ''}, ${gbp0(sel.reduce((x, i) => x + i.price, 0))}</b><small>inc VAT, +${hours.toFixed(1)} h</small>` : '<b>No extras ticked</b>';
+    const total = sel.length ? `<b>${sel.length} extra${sel.length > 1 ? 's' : ''}, ${dollars(sel.reduce((x, i) => x + i.price, 0))}</b><small>incl. tax, +${hours.toFixed(1)} h</small>` : '<b>No extras checked</b>';
     return `<div class="ccard bx">${head}
       ${top.map((i) => extraRow(m, i, 'offer')).join('')}
       ${hidden ? `<button class="bx-more" data-a="bx-more" data-m="${m.id}" aria-expanded="${m.more}">${ic('down', 'sm')}<span>${m.more ? 'Show less' : `${hidden} more`}</span></button>` : ''}
@@ -737,12 +737,12 @@ window.Copilot = (function () {
     const reg = f.reg.trim().toUpperCase();
     try {
       await runSteps([
-        reg ? `Looking up ${reg}` : 'No registration given',
-        'Checking the service schedule and past health checks',
-        'Checking parts at Branch 1, the other branches and the supplier',
+        reg ? `Looking up ${reg}` : 'No plate given',
+        'Checking the service schedule and past inspections',
+        'Checking parts at Orlando, the other stores and the supplier',
       ]);
       const ex = window.Upsell.extras({ reg, type: f.type, date: f.date, today: snap.today });
-      S.messages.push({ role: 'a', text: ex.car && ex.items.length ? `Here's what's worth raising with ${f.customer.trim() || 'the customer'}. The top three are ticked for you to read out.` : 'Nothing extra to offer on this one.' });
+      S.messages.push({ role: 'a', text: ex.car && ex.items.length ? `Here's what's worth raising with ${f.customer.trim() || 'the customer'}. The top three are checked for you to read out.` : 'Nothing extra to offer on this one.' });
       S.messages.push({ role: 'a', kind: 'booking-extras', id: form.id, form: Object.assign({}, f), ex, ticked: new Set((ex.items || []).filter((i) => i.ticked).map((i) => i.id)), more: false, done: false });
     } catch (err) {
       console.error(err);
@@ -793,7 +793,7 @@ window.Copilot = (function () {
         <div class="bk-who">${esc(o.tech)} · ${esc(o.bay)}</div>
         ${extras.length ? `<div class="sm"><b>${esc(m.form.type)} plus ${extras.length} extra${extras.length > 1 ? 's' : ''}</b>: ${esc(extras.map((x) => x.name.toLowerCase()).join(', '))}.</div>` : ''}
         <div class="sm">${esc(o.reason)}</div>${chips}${will}
-        ${open ? `<div class="c-acts"><button class="btn s p" data-a="bk-book" data-m="${m.id}" data-v="0">${ordering ? 'Book and order' : `Book ${esc(first)}, ${esc(window.Matching.dayShort(o.date).split(' ')[0])} ${hhmm(o.from)}`}</button><button class="btn s" data-a="bk-preview" data-m="${m.id}" data-v="0">Preview on planner</button></div>` : ''}`;
+        ${open ? `<div class="c-acts"><button class="btn s p" data-a="bk-book" data-m="${m.id}" data-v="0">${ordering ? 'Book and order' : `Book ${esc(first)}, ${esc(window.L.weekdayShort(o.date))} ${hhmm(o.from)}`}</button><button class="btn s" data-a="bk-preview" data-m="${m.id}" data-v="0">Preview on planner</button></div>` : ''}`;
     }
     return `<div class="bk-alt"><div class="bk-alt-h"><div><b>${esc(o.label)}</b><span>${esc(o.tech)} · ${esc(window.Matching.dayShort(o.date))} ${hhmm(o.from)}</span></div>
       ${open ? `<button class="btn s" data-a="bk-book" data-m="${m.id}" data-v="${i}">Book instead</button>` : ''}</div>
@@ -873,7 +873,7 @@ window.Copilot = (function () {
       l2: [extras.length ? `${type.desc} + ${extras.map((x) => x.name.toLowerCase()).join(', ')}` : type.desc, f.customer.trim()].filter(Boolean).join(' - '),
     };
     const when = `${window.Matching.dayShort(o.date)} ${hhmm(o.from)}`;
-    const items = [{ on: true, changes: [change], doing: `Adding the appointment to ${o.tech.split(/\s+/)[0]}'s diary`, logText: `${change.l1} booked with ${o.tech}, ${when}, ${o.bay}` }];
+    const items = [{ on: true, changes: [change], doing: `Adding the appointment to ${o.tech.split(/\s+/)[0]}'s schedule`, logText: `${change.l1} booked with ${o.tech}, ${when}, ${o.bay}` }];
     (partChanges || []).forEach((c) => items.push({ on: true, changes: [c], doing: window.Parts.describe(c).replace(/^(\w+)/, (w) => ({ Hold: 'Holding', Request: 'Requesting', Order: 'Ordering' }[w] || w)), logText: window.Parts.describe(c) }));
     return {
       changes: [change], partChanges, booking: { id: m.id, idx }, items, byAgent: S.agent ? S.agent.name : null,
@@ -881,7 +881,7 @@ window.Copilot = (function () {
     };
   }
 
-  /** The diary may have changed since the suggestion, so re-check before booking. */
+  /** The schedule may have changed since the suggestion, so re-check before booking. */
   function stillFree(plan) {
     const snap = window.Workshop.snapshot();
     const c = plan.changes[0];
@@ -896,13 +896,13 @@ window.Copilot = (function () {
     const extras = findMsg('booking-extras', id);
     if (!plan.partChanges) {
       if (extras) { extras.done = false; extras.ex = window.Upsell.extras({ reg: extras.ex.reg, mileage: extras.ex.estimated ? null : extras.ex.mileage, type: extras.form.type, date: extras.form.date, today: window.Workshop.snapshot().today }); extras.ticked = new Set(extras.ex.items.filter((i) => i.ticked).map((i) => i.id)); }
-      S.messages.push({ role: 'a', text: "A part for one of the extras can no longer get here in time, so I haven't booked it. I've refreshed the extras above. Tick again and click **Find a technician**." });
+      S.messages.push({ role: 'a', text: "A part for one of the extras can no longer get here in time, so I haven't booked it. I've refreshed the extras above. Check them again and click **Find a technician**." });
       paint(true);
       return;
     }
     if (!stillFree(plan)) {
       if (extras) extras.done = false;
-      S.messages.push({ role: 'a', text: "That time has just been taken in the diary, so I haven't booked it. Click **Find a technician** again for a fresh suggestion." });
+      S.messages.push({ role: 'a', text: "That time has just been taken in the schedule, so I haven't booked it. Click **Find a technician** again for a fresh suggestion." });
       paint(true);
       return;
     }
@@ -1047,11 +1047,11 @@ window.Copilot = (function () {
   function acquisitionHtml(m) {
     const r = m.result;
     const when = `${shortDay(m.when[0])} ${hhmm(m.when[1])}`;
-    const range = `${gbp0(r.low)} to ${gbp0(r.high)}`;
+    const range = `${dollars(r.low)} to ${dollars(r.high)}`;
     const head = `<div class="bk-h">Acquisition opportunity</div>`;
     if (m.state === 'referred') {
       return `<div class="ccard acq is-done">${head}<div class="c-result"><span class="done-tick">${ic('check', 'sm')}</span>Referred to the used car team</div>
-        <div class="sm">Referred by you (Service) at 09:42. Suggested offer ${gbp0(r.offer)} (range ${range}), prepared on ${esc(when)}'s appointment for the salesperson.</div>
+        <div class="sm">Referred by you (Service) at 09:42. Suggested offer ${dollars(r.offer)} (range ${range}), prepared on ${esc(when)}'s appointment for the salesperson.</div>
         <div class="c-acts"><button class="btn s" data-a="go-planner">Show on planner</button><button class="btn s" data-a="plan-undo">Undo</button></div>
         <div class="safe">${ic('info', 'sm')}If the car is bought, the referral is credited to Service.</div></div>`;
     }
@@ -1059,17 +1059,17 @@ window.Copilot = (function () {
       return `<div class="ccard acq off">${head}<div class="sm">${esc(r.reg)}: ${m.state === 'dismissed' ? 'Dismissed. Nothing was sent.' : "The booking was undone, so this isn't needed."}</div></div>`;
     }
     // The decision first: which car, what to offer, and why in one line. The working sits under View details.
-    const rows = r.lines.map((l) => `<tr><td>${esc(l.label)}${l.note ? `<span>${esc(l.note)}</span>` : ''}</td><td class="n ${l.amount < 0 ? 'neg' : ''}">${l.amount < 0 ? '−' : ''}${gbp0(Math.abs(l.amount))}</td></tr>`).join('');
+    const rows = r.lines.map((l) => `<tr><td>${esc(l.label)}${l.note ? `<span>${esc(l.note)}</span>` : ''}</td><td class="n ${l.amount < 0 ? 'neg' : ''}">${l.amount < 0 ? '−' : ''}${dollars(Math.abs(l.amount))}</td></tr>`).join('');
     const year = r.registered.slice(0, 4);
     const why = `High need: none in stock, ${r.need.waiting} ${r.need.waiting === 1 ? 'buyer' : 'buyers'} waiting.`;
     const details = m.open ? `<div class="acq-more">
         <ul class="acq-why">${r.reasons.map((x) => `<li><b>${esc(x.head)}</b> ${esc(x.text)}</li>`).join('')}</ul>
-        <table class="acq-t">${rows}<tr class="tot"><td>Suggested offer (rounded)</td><td class="n">${gbp0(r.offer)}</td></tr></table>
-        <div class="sm">Range ${range}, ${gbp0(r.aboveTrade)} above trade value.</div></div>` : '';
+        <table class="acq-t">${rows}<tr class="tot"><td>Suggested offer (rounded)</td><td class="n">${dollars(r.offer)}</td></tr></table>
+        <div class="sm">Range ${range}, ${dollars(r.aboveTrade)} above trade value.</div></div>` : '';
     return `<div class="ccard acq">${head}
       <div class="c-result">${esc(year)} ${esc(r.name)} worth buying</div>
       <div class="sm">${esc(r.reg)} · ${esc(m.customer)}, in ${esc(when)}</div>
-      <div class="acq-offer"><div><span class="xs muted">Suggested offer</span><b>${gbp0(r.offer)}</b></div><span>${esc(why)}</span></div>
+      <div class="acq-offer"><div><span class="xs muted">Suggested offer</span><b>${dollars(r.offer)}</b></div><span>${esc(why)}</span></div>
       <button class="acq-tog" data-a="acq-details" data-m="${m.id}" aria-expanded="${!!m.open}"><span>${m.open ? 'Hide details' : 'View details'}</span>${ic('down', 'sm')}</button>
       ${details}
       <div class="c-acts"><button class="btn s p" data-a="acq-refer" data-m="${m.id}">Refer to used car team</button><button class="btn s" data-a="acq-dismiss" data-m="${m.id}">Dismiss</button></div>
@@ -1093,7 +1093,7 @@ window.Copilot = (function () {
     const rows = m.items.map(([roId, fId]) => {
       const ro = RO.get(roId);
       const f = ro.findings.find((x) => x.id === fId);
-      const price = f.priced ? `£${Math.round(RO.itemTotal(f) * (1 + RO.VAT))} incl. VAT` : `not priced yet, about £${RO.findingPrice(f)} incl. VAT`;
+      const price = f.priced ? `${dollars(window.L.withTax(RO.itemTotal(f)))} incl. tax` : `not priced yet, about ${dollars(RO.findingPrice(f))} incl. tax`;
       const where = f.status === 'approved'
         ? `<span class="pend-ok">${ic('check', 'sm')} Approved by ${esc(ro.customer)}</span>`
         : `<button class="btn s p" data-a="ro-open" data-v="${ro.id}">Open Recommended Work ${ic('right', 'sm')}</button>`;
@@ -1122,7 +1122,7 @@ window.Copilot = (function () {
     }[m.state];
     return `<div class="ccard swap ${m.state}"><div class="bk-h">Swap request</div>
       <div class="c-result">${esc(s.callerName)} would prefer ${esc(shortDay(date))} at ${hhmm(from)}</div>
-      <div class="sm">Currently booked at ${hhmm(s.booked.from[1])} with ${esc(s.booked.res)}. ${hhmm(from)} is ${esc(b.customer)}'s ${esc(b.job)} booking (${esc(b.l1.split(' - ')[0])}) with ${esc(b.res)}, ${hhmm(b.from[1])} to ${hhmm(b.to[1])}.</div>
+      <div class="sm">Currently booked at ${hhmm(s.booked.from[1])} with ${esc(s.booked.res)}. ${hhmm(from)} is ${esc(b.customer)}'s ${esc(b.job.replace(/^./, (c) => c.toLowerCase()))} booking (${esc(b.l1.split(' - ')[0])}) with ${esc(b.res)}, ${hhmm(b.from[1])} to ${hhmm(b.to[1])}.</div>
       <div class="swap-moves"><b>If ${esc(b.title)} agrees</b><ul>
         <li>${esc(s.callerTitle)}: ${hhmm(s.booked.from[1])} → <b>${hhmm(from)}</b> with ${esc(s.moved.res)}, ${esc(s.moved.bay)}</li>
         <li>${esc(b.title)}: ${hhmm(b.from[1])} → ${esc(altList)}, whichever ${esc(b.title)} picks</li></ul></div>

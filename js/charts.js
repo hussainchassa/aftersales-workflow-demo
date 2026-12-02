@@ -141,7 +141,7 @@ window.Charts = (function () {
       ends.forEach((e) => {
         s += `<circle cx="${x(e.i)}" cy="${y(e.v)}" r="4" fill="${e.sr.color}" stroke="#fff" stroke-width="2"/>`;
         if (labelled && y(e.v) - lastY >= 14) {
-          s += `<text class="end" x="${x(e.i) + 9}" y="${y(e.v) + 4}">${esc(multi ? e.sr.name.replace('Branch ', 'B') + ' ' : '')}${esc(o.fmt(e.v))}</text>`;
+          s += `<text class="end" x="${x(e.i) + 9}" y="${y(e.v) + 4}">${esc(multi ? e.sr.name.replace('Winter Park', 'W. Park') + ' ' : '')}${esc(o.fmt(e.v))}</text>`;
           lastY = y(e.v);
         }
       });

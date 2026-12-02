@@ -20,7 +20,7 @@ window.App = (function () {
     ['Service', 'tools', '#c4103a', 'service'], ['Vehicles', 'car', '#9c1a59'], ['Warranty', 'badge', '#00785a'],
   ];
 
-  const LOCATION = { service: 'UK - Branch 1 - Workshop - Main Diary', bi: 'Pinewood Motors' };
+  const LOCATION = { service: 'Orlando · Service · Main Schedule', bi: 'Pinewood Motors' };
 
   const NAV = [
     { id: 'search', label: 'Search', icon: 'search' },
@@ -44,7 +44,7 @@ window.App = (function () {
     { id: 'invoicing', label: 'Invoicing', icon: 'invoice', children: [] },
     { id: 'time', label: 'Time Analysis', icon: 'clock', children: [] },
     { id: 'reporting', label: 'Reporting', icon: 'report', children: [] },
-    { id: 'tyre', label: 'Tyre Hotel', icon: 'tyre', children: [] },
+    { id: 'tyre', label: 'Tire Storage', icon: 'tyre', children: [] },
     { id: 'settings', label: 'Settings', icon: 'cog', children: [] },
   ];
 
@@ -291,6 +291,7 @@ window.App = (function () {
     },
     'pl-search': () => { if (!window.Workshop.search(main)) toast('Choose a valid date range'); },
     'pl-day': (el) => window.Workshop.toggleDay(main, el.dataset.v),
+    'pl-date': (el) => window.Workshop.pickDate(main, el.dataset.v),
     'w-view': (el) => {
       const card = el.closest('.w');
       const showing = el.getAttribute('aria-pressed') === 'true';
@@ -368,7 +369,7 @@ window.App = (function () {
       if (app === 'service' || app === 'bi') openApp(app); else showLauncher();
       if (ask) window.Copilot.send(ask);
       if (call) window.Call.start();
-      // ?app=service&ro=71512 opens a repair order directly, e.g. Mrs Shaw's for the parts order story.
+      // ?app=service&ro=71512 opens a repair order directly, e.g. Ms. Shaw's for the parts order story.
       const ro = params.get('ro');
       if (ro && S.app === 'service') showRo(ro);
     },

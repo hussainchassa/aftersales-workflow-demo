@@ -21,12 +21,12 @@ window.AS = (function () {
   const END = TODAY - 1; // Job cards close overnight, so data runs to yesterday.
   const START = toN('2025-01-01');
 
-  const BRANCHES = ['Branch 1', 'Branch 2', 'Branch 3'];
-  const TYPES = ['Service', 'MOT', 'Repair', 'Warranty', 'Tyres', 'Internal'];
+  const BRANCHES = window.L.STORES; // Orlando, Winter Park, Kissimmee: same order, so every generated figure is unchanged.
+  const TYPES = ['Service', 'Maintenance', 'Repair', 'Warranty', 'Tires', 'Internal'];
   const MAKES = ['BMW', 'Mercedes-Benz', 'Jaguar', 'Audi', 'Volkswagen', 'Ford'];
 
   const TECHS = [
-    // Branch 1 names match the technician planner.
+    // Orlando's names match the technician planner.
     ['Ana Ceban', 0, 1.1, 0.84], ['Ant Tech', 0, 1.06, 0.82], ['Ash Meehan Tech', 0, 1.12, 0.88],
     ['Callum Tech Birch', 0, 1.03, 0.8], ['Daniel Smith', 0, 1.08, 0.83], ['Esme Apprentice', 0, 0.82, 0.74],
     ['Febin Tech 1', 0, 1.09, 0.86], ['Febin Tech 2', 0, 1.01, 0.79], ['Lewis Durkin', 0, 1.14, 0.87],
@@ -38,13 +38,13 @@ window.AS = (function () {
   ].map(([name, branch, eff, util]) => ({ name, branch, eff, util }));
 
   const APPRENTICES = new Set(['Esme Apprentice', 'Ruth Adeyemi']);
-  const RAMPS = (n) => Array.from({ length: n }, (_, i) => `Ramp ${i + 1}`);
+  const NUMBERED = (n) => Array.from({ length: n }, (_, i) => `Bay ${i + 1}`);
   const BAYS = [
-    [...RAMPS(7), 'MOT lane', 'Tyre bay', 'Long-stay bay'],
-    [...RAMPS(5), 'MOT lane', 'Tyre bay'],
-    [...RAMPS(5), 'MOT lane', 'Tyre bay'],
+    [...NUMBERED(7), 'Express lane', 'Tire bay', 'Long-stay bay'],
+    [...NUMBERED(5), 'Express lane', 'Tire bay'],
+    [...NUMBERED(5), 'Express lane', 'Tire bay'],
   ];
-  // Each technician works from a home bay, in listed order within the branch.
+  // Each technician works from a home bay, in listed order within the store.
   const homeCount = [0, 0, 0];
   TECHS.forEach((t) => { t.bay = homeCount[t.branch]++; });
 
@@ -59,18 +59,18 @@ window.AS = (function () {
   const TYPE_SPEC = {
     //           weight clocked soldFactor rate  parts  partsMargin vhc
     Service:  { w: 34, hrs: 2.1, sf: 1.12, rate: 146, parts: 105, pm: 0.34, vhc: 0.7 },
-    MOT:      { w: 15, hrs: 0.8, sf: 1.22, rate: 118, parts: 9,   pm: 0.3,  vhc: 0.55 },
+    Maintenance: { w: 15, hrs: 0.8, sf: 1.22, rate: 118, parts: 9,   pm: 0.3,  vhc: 0.55 },
     Repair:   { w: 26, hrs: 3.4, sf: 1.0,  rate: 138, parts: 265, pm: 0.31, vhc: 0.45 },
     Warranty: { w: 10, hrs: 2.8, sf: 0.84, rate: 104, parts: 210, pm: 0.14, vhc: 0 },
-    Tyres:    { w: 9,  hrs: 0.9, sf: 1.14, rate: 108, parts: 232, pm: 0.24, vhc: 0 },
+    Tires:    { w: 9,  hrs: 0.9, sf: 1.14, rate: 108, parts: 232, pm: 0.24, vhc: 0 },
     Internal: { w: 6,  hrs: 1.7, sf: 0.92, rate: 74,  parts: 58,  pm: 0.18, vhc: 0 },
   };
 
   const LABOUR_COST_PER_HR = 26;
   const STORY = {
-    b2Slide: toN('2026-08-03'), // Branch 2 efficiency slips, led by two technicians.
-    b2Quality: toN('2026-09-01'), // Branch 2 comebacks rise and CSI dips.
-    b3Vhc: toN('2026-09-01'), // One Branch 3 advisor stops converting health checks.
+    b2Slide: toN('2026-08-03'), // Winter Park's efficiency slips, led by two technicians.
+    b2Quality: toN('2026-09-01'), // Winter Park's comebacks rise and CSI dips.
+    b3Vhc: toN('2026-09-01'), // One Kissimmee advisor stops converting inspection work.
   };
 
   function mulberry32(a) {
@@ -107,7 +107,7 @@ window.AS = (function () {
 
       for (let ti = 0; ti < TECHS.length; ti++) {
         const tech = TECHS[ti];
-        if (rnd() < 0.065) continue; // Holiday, sickness or training.
+        if (rnd() < 0.065) continue; // Vacation, sickness or training.
         if (dow === 6 && rnd() > 0.28) continue; // Saturday rota.
         const attended = dow === 6 ? 4 : 8.5;
         const rec = { d, tech: ti, branch: tech.branch, hrs: attended, idle: 0, bayWait: 0 };
@@ -124,7 +124,7 @@ window.AS = (function () {
         while (remaining > 0.25) {
           const weights = TYPES.map((t) => {
             let w = TYPE_SPEC[t].w;
-            if (t === 'Tyres') w *= 1 + 0.55 * years;
+            if (t === 'Tires') w *= 1 + 0.55 * years;
             if (t === 'Warranty' && tech.branch === 1 && d >= STORY.b2Slide) w *= 1.7;
             return w;
           });
@@ -165,8 +165,8 @@ window.AS = (function () {
             lead: 2 + rnd() * 5 + (tech.branch === 1 && d >= STORY.b2Slide ? 1.8 : 0),
           });
         }
-        // Why this technician wasn't on a job. Ramps 4 and 5 at Branch 1 keep getting
-        // blocked by parked vehicles, and Branch 2 bays clog up during its slide.
+        // Why this technician wasn't on a job. Bays 4 and 5 at Orlando keep getting
+        // blocked by parked vehicles, and Winter Park's bays clog up during its slide.
         rec.idle = Math.max(0, attended - clockedToday);
         let share = 0.25;
         if (tech.branch === 0 && (tech.bay === 3 || tech.bay === 4)) share = 0.78;
@@ -183,22 +183,23 @@ window.AS = (function () {
 
   const one = () => 1;
   const METRICS = {
-    sales: { label: 'Aftersales sales', short: 'Sales', kind: 'gbp', up: true, num: (s) => s.labour + s.parts, den: one, def: 'Labour plus parts sales, excluding VAT.' },
-    labour: { label: 'Labour sales', short: 'Labour', kind: 'gbp', up: true, num: (s) => s.labour, den: one, def: 'Sold hours multiplied by the charged rate.' },
-    parts: { label: 'Parts sales', short: 'Parts', kind: 'gbp', up: true, num: (s) => s.parts, den: one, def: 'Parts sold through the workshop.' },
-    gp: { label: 'Gross profit', short: 'Gross profit', kind: 'gbp', up: true, num: (s) => s.gp, den: one, def: 'Labour less technician cost, plus parts margin.' },
+    // Keys like `labour` and `utilisation` are internal names; only the labels are shown.
+    sales: { label: 'Aftersales sales', short: 'Sales', kind: 'money', up: true, num: (s) => s.labour + s.parts, den: one, def: 'Labor plus parts sales, before tax.' },
+    labour: { label: 'Labor sales', short: 'Labor', kind: 'money', up: true, num: (s) => s.labour, den: one, def: 'Sold hours multiplied by the charged rate.' },
+    parts: { label: 'Parts sales', short: 'Parts', kind: 'money', up: true, num: (s) => s.parts, den: one, def: 'Parts sold through the service department.' },
+    gp: { label: 'Gross profit', short: 'Gross profit', kind: 'money', up: true, num: (s) => s.gp, den: one, def: 'Labor less technician cost, plus parts margin.' },
     soldHrs: { label: 'Hours sold', short: 'Hours sold', kind: 'hrs', up: true, num: (s) => s.sold, den: one, def: 'Hours charged to customers, warranty and internal accounts.' },
     clockedHrs: { label: 'Hours clocked', short: 'Hours clocked', kind: 'hrs', up: true, num: (s) => s.clocked, den: one, def: 'Hours technicians were clocked on to jobs.' },
     efficiency: { label: 'Efficiency', short: 'Efficiency', kind: 'pct', up: true, target: 1, num: (s) => s.sold, den: (s) => s.clocked, def: 'Hours sold divided by hours clocked on to jobs.' },
-    utilisation: { label: 'Utilisation', short: 'Utilisation', kind: 'pct', up: true, target: 0.8, att: true, num: (s) => s.clocked, den: (s) => s.attended, def: 'Hours clocked on to jobs divided by hours attended.' },
+    utilisation: { label: 'Utilization', short: 'Utilization', kind: 'pct', up: true, target: 0.8, att: true, num: (s) => s.clocked, den: (s) => s.attended, def: 'Hours clocked on to jobs divided by hours attended.' },
     productivity: { label: 'Productivity', short: 'Productivity', kind: 'pct', up: true, target: 0.85, att: true, num: (s) => s.sold, den: (s) => s.attended, def: 'Hours sold divided by hours attended.' },
-    elr: { label: 'Effective labour rate', short: 'Labour rate', kind: 'gbpr', up: true, num: (s) => s.labour, den: (s) => s.sold, def: 'Labour sales divided by hours sold.' },
-    vhcConv: { label: 'VHC conversion', short: 'VHC conversion', kind: 'pct', up: true, target: 0.35, num: (s) => s.vhcSold, den: (s) => s.vhcIdent, def: 'Value of health check work sold divided by value identified.' },
-    vhcIdent: { label: 'VHC work identified', short: 'VHC identified', kind: 'gbp', up: true, num: (s) => s.vhcIdent, den: one, def: 'Value of work found on vehicle health checks.' },
-    vhcSold: { label: 'VHC work sold', short: 'VHC sold', kind: 'gbp', up: true, num: (s) => s.vhcSold, den: one, def: 'Value of health check work the customer agreed to.' },
+    elr: { label: 'Effective labor rate', short: 'Labor rate', kind: 'moneyRate', up: true, num: (s) => s.labour, den: (s) => s.sold, def: 'Labor sales divided by hours sold.' },
+    vhcConv: { label: 'MPI conversion', short: 'MPI conversion', kind: 'pct', up: true, target: 0.35, num: (s) => s.vhcSold, den: (s) => s.vhcIdent, def: 'Value of multi-point inspection work sold divided by value identified.' },
+    vhcIdent: { label: 'MPI work identified', short: 'MPI identified', kind: 'money', up: true, num: (s) => s.vhcIdent, den: one, def: 'Value of work found on multi-point inspections.' },
+    vhcSold: { label: 'MPI work sold', short: 'MPI sold', kind: 'money', up: true, num: (s) => s.vhcSold, den: one, def: 'Value of inspection work the customer agreed to.' },
     csi: { label: 'Customer satisfaction', short: 'CSI', kind: 'score', up: true, target: 90, num: (s) => s.csiSum, den: (s) => s.csiN, def: 'Average post-visit survey score out of 100.' },
     comeback: { label: 'Comeback rate', short: 'Comebacks', kind: 'pct1', up: false, target: 0.02, num: (s) => s.comebacks, den: (s) => s.jobs, def: 'Share of jobs where the vehicle returned for the same fault.' },
-    aov: { label: 'Average invoice', short: 'Avg invoice', kind: 'gbp', up: true, num: (s) => s.labour + s.parts, den: (s) => s.jobs, def: 'Sales divided by job cards.' },
+    aov: { label: 'Average invoice', short: 'Avg invoice', kind: 'money', up: true, num: (s) => s.labour + s.parts, den: (s) => s.jobs, def: 'Sales divided by job cards.' },
     jobs: { label: 'Job cards', short: 'Job cards', kind: 'int', up: true, num: (s) => s.jobs, den: one, def: 'Job cards closed in the period.' },
     leadDays: { label: 'Booking lead time', short: 'Lead time', kind: 'days', up: false, target: 5, num: (s) => s.leadSum, den: (s) => s.jobs, def: 'Average days between booking and arrival.' },
   };
@@ -214,23 +215,19 @@ window.AS = (function () {
     if (v == null || Number.isNaN(v)) return '–';
     const full = opts && opts.full;
     switch (METRICS[key].kind) {
-      case 'gbp': {
-        if (!full && Math.abs(v) >= 1e6) return '£' + (v / 1e6).toFixed(2) + 'm';
-        if (!full && Math.abs(v) >= 1e4) return '£' + Math.round(v / 1e3) + 'k';
-        return '£' + Math.round(v).toLocaleString('en-GB');
-      }
-      case 'gbpr': return '£' + v.toFixed(2);
-      case 'hrs': return Math.round(v).toLocaleString('en-GB') + ' h';
+      case 'money': return full ? window.L.money(v) : window.L.moneyShort(v);
+      case 'moneyRate': return window.L.money(v, { cents: true });
+      case 'hrs': return window.L.number(v) + ' h';
       case 'pct': return Math.round(v * 100) + '%';
       case 'pct1': return (v * 100).toFixed(1) + '%';
       case 'score': return v.toFixed(1);
       case 'days': return v.toFixed(1) + ' days';
-      default: return Math.round(v).toLocaleString('en-GB');
+      default: return window.L.number(v);
     }
   }
 
-  /** Estimates read better rounded: "about £5,900", not "about £5,909". */
-  const approx = (v) => '£' + (Math.round(v / 100) * 100).toLocaleString('en-GB');
+  /** Estimates read better rounded: "about $5,900", not "about $5,909". */
+  const approx = window.L.approx;
 
   const isRatioKind = (key) => ['pct', 'pct1', 'score'].includes(METRICS[key].kind);
 
@@ -302,12 +299,9 @@ window.AS = (function () {
     return out.filter((g) => g.s.jobs > 0);
   }
 
-  const fmtDay = (n) => {
-    const d = dateOf(n);
-    return String(d.getUTCDate()).padStart(2, '0') + '/' + String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + d.getUTCFullYear();
-  };
-  const fmtShort = (n) => dateOf(n).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-  const fmtMonth = (n, withYear) => dateOf(n).toLocaleDateString('en-GB', withYear ? { month: 'short', year: '2-digit', timeZone: 'UTC' } : { month: 'short', timeZone: 'UTC' });
+  const fmtDay = (n) => window.L.dateMedium(dateOf(n)); // "Nov 4, 2026"
+  const fmtShort = (n) => window.L.dateShort(dateOf(n)); // "Nov 4"
+  const fmtMonth = (n, withYear) => window.L.month(dateOf(n), withYear);
 
   /**
    * Splits a range into equal buckets so that totals are comparable: whole weeks
@@ -415,7 +409,7 @@ window.AS = (function () {
    *   workbays    bay-blocked time beyond a normal allowance for moving vehicles
    *   no job      remaining shortfall against the utilisation target
    *   efficiency  clocked hours that were not sold (apprentices are excluded)
-   * Hours are valued at each technician's own effective labour rate.
+   * Hours are valued at each technician's own effective labor rate.
    */
   function leakage(f) {
     const techs = TECHS.map((t, id) => ({ id, name: t.name, branch: t.branch, attended: 0, bayWait: 0, clocked: 0, sold: 0, labour: 0 }));

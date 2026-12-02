@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-US">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,6 +18,7 @@
   #sum { font-weight: 700; margin-bottom: 10px; }
   iframe { display: none; }
 </style>
+<script src="../js/locale.js"></script>
 <script src="../js/aftersales-data.js"></script>
 <script src="../js/workshop-planner.js"></script>
 <script src="../js/optimiser.js"></script>
@@ -28,7 +29,7 @@
 </head>
 <body>
 <h1>Demo scenarios</h1>
-<p>Runs each technician matching and upsell scenario on a fresh copy of the app, after different things have already happened in the diary and the parts stock.</p>
+<p>Runs each technician matching and upsell scenario on a fresh copy of the app, after different things have already happened in the schedule and the parts stock.</p>
 <div id="sum">Running…</div>
 <div class="tw"><table><thead><tr><th>Setup</th><th>Scenario</th><th>Result</th><th>Got</th></tr></thead><tbody id="rows"></tbody></table></div>
 <script>
@@ -38,7 +39,7 @@ const THURSDAY = '2026-11-05';
 const FRIDAY = '2026-11-06';
 const EQUALS = ['Ana Ceban', 'Hugin Technician', 'John TECH Celeste', 'Megan Livermore'];
 
-/** A fresh app in a hidden frame, so every run starts from the page-load diary. */
+/** A fresh app in a hidden frame, so every run starts from the page-load schedule. */
 function fresh() {
   return new Promise((resolve) => {
     const f = document.createElement('iframe');
@@ -53,7 +54,7 @@ function book(w, option, type) {
   const change = { kind: 'appointment', id: `t${++seq}`, res: option.tech, bay: option.bay, from: [option.date, option.from], to: [option.date, option.to], hrs: option.to - option.from, l1: 'TEST', l2: type };
   w.Workshop.apply({ changes: [change] });
 }
-const ask = (w, type, date, window) => w.Matching.suggest({ type, date, window, customer: 'Mr Patel' }, w.Workshop.snapshot());
+const ask = (w, type, date, window) => w.Matching.suggest({ type, date, window, customer: 'Mr. Patel' }, w.Workshop.snapshot());
 const bookAsap = (w, type) => { const r = ask(w, type, TODAY, 'asap'); if (r.main) book(w, r.main, type); };
 
 const SCENARIOS = {
@@ -79,19 +80,19 @@ const SCENARIOS = {
     const ok = a.main && b.main && EQUALS.includes(a.main.tech) && EQUALS.includes(b.main.tech) && a.main.tech !== b.main.tech;
     return { ok, got: `${a.main && a.main.tech}, then ${b.main && b.main.tech}. ${b.main && b.main.reason}` };
   },
-  Tyres(w) {
-    const r = ask(w, 'Tyres', TODAY, 'asap');
+  Tires(w) {
+    const r = ask(w, 'Tires', TODAY, 'asap');
     return { ok: r.main && r.main.tech === 'Megan Walker - Tech' && r.main.limited && /Lewis/.test(r.main.reason), got: r.main && `${r.main.tech}. ${r.main.reason}` };
   },
 };
 
 const SETUPS = {
   'Fresh load': () => {},
-  'After "Fix my workbays"': (w) => w.Workshop.apply(w.Optimiser.create('all')),
+  'After "Fix my bays and technicians"': (w) => w.Workshop.apply(w.Optimiser.create('all')),
   'After the other four': (w, name) => Object.keys(SCENARIOS).filter((n) => n !== name).forEach((n) => (n === 'Diagnostics' ? (() => { const r = ask(w, n, THURSDAY, 'morning'); if (r.main) book(w, r.main, n); })() : bookAsap(w, n))),
   'After a booking and undo': (w, name) => { bookAsap(w, name); w.Workshop.undo(); },
-  'Fix, then the other four': (w, name) => { SETUPS['After "Fix my workbays"'](w); SETUPS['After the other four'](w, name); },
-  'Other four, then fix': (w, name) => { SETUPS['After the other four'](w, name); SETUPS['After "Fix my workbays"'](w); },
+  'Fix, then the other four': (w, name) => { SETUPS['After "Fix my bays and technicians"'](w); SETUPS['After the other four'](w, name); },
+  'Other four, then fix': (w, name) => { SETUPS['After the other four'](w, name); SETUPS['After "Fix my bays and technicians"'](w); },
 };
 
 /* ---------- offering extras on the booking call ---------- */
@@ -99,7 +100,7 @@ const SETUPS = {
 const extrasFor = (w, reg, type, date) => w.Upsell.extras({ reg, type, date, today: TODAY });
 const ids = (items) => items.map((i) => i.id);
 
-/** Books the ticked extras' parts the way the copilot does: plan, then apply with the diary. */
+/** Books the ticked extras' parts the way the copilot does: plan, then apply with the schedule. */
 function bookExtras(w, reg, type, date) {
   const ex = extrasFor(w, reg, type, date);
   if (!ex.car) return;
@@ -108,54 +109,54 @@ function bookExtras(w, reg, type, date) {
   if (partChanges) w.Workshop.apply({ changes: [], partChanges });
 }
 
-const UPSELL_CARS = [['SC20 UYT', 'Major service', FRIDAY], ['YF70 KTO', 'Tyres', TODAY], ['GN19 HVD', 'Diagnostics', FRIDAY]];
+const UPSELL_CARS = [['LKW T47', 'Major service', FRIDAY], ['QFT K70', 'Tires', TODAY], ['GNH D19', 'Diagnostics', FRIDAY]];
 
 const UPSELL = {
-  'SC20 UYT, major service Friday': {
-    own: ['SC20 UYT'],
+  'LKW T47, major service Friday': {
+    own: ['LKW T47'],
     check(w) {
-      const ex = extrasFor(w, 'SC20 UYT', 'Major service', FRIDAY);
+      const ex = extrasFor(w, 'LKW T47', 'Major service', FRIDAY);
       const find = (id) => ex.items.find((i) => i.id === id);
       const top = ids(ex.items.filter((i) => i.ticked));
       const battery = find('battery');
       const coolant = find('coolant');
-      const tyres = ex.unavailable.find((i) => i.id === 'rear-tyres');
+      const tires = ex.unavailable.find((i) => i.id === 'rear-tires');
       const ok = top.join() === 'brake-fluid,front-pads,battery'
-        && battery && battery.parts[0].source === 'transfer' && battery.parts[0].from === 'Branch 2'
+        && battery && battery.parts[0].source === 'transfer' && battery.parts[0].from === 'Winter Park'
         && coolant && coolant.parts[0].source === 'order'
-        && tyres && tyres.earliest === '2026-11-10'
+        && tires && tires.earliest === '2026-11-10'
         && ids(ex.covered).includes('air-filter');
       return { ok, got: `Top: ${top.join(', ')}. Others: ${ids(ex.items.slice(3)).join(', ')}. Battery: ${battery && battery.parts[0].source}. Unavailable: ${ex.unavailable.map((i) => `${i.id} ${i.earliest}`).join(', ')}. Included: ${ids(ex.covered).join(', ')}` };
     },
   },
-  'YF70 KTO, tyres today': {
-    own: ['YF70 KTO'],
+  'QFT K70, tires today': {
+    own: ['QFT K70'],
     check(w) {
-      const ex = extrasFor(w, 'YF70 KTO', 'Tyres', TODAY);
+      const ex = extrasFor(w, 'QFT K70', 'Tires', TODAY);
       const ok = ex.items.length > 0 && ex.items.every((i) => i.parts.every((p) => p.source === 'shelf')) && !ex.unavailable.length;
-      return { ok, got: ex.items.map((i) => `${i.id} (${i.parts.map((p) => p.source).join('/') || 'labour'})`).join(', ') };
+      return { ok, got: ex.items.map((i) => `${i.id} (${i.parts.map((p) => p.source).join('/') || 'labor'})`).join(', ') };
     },
   },
   'Same last part': {
-    own: ['GN19 HVD', 'WR69 NMC'],
+    own: ['GNH D19', 'WRN M69'],
     check(w) {
-      bookExtras(w, 'GN19 HVD', 'Diagnostics', FRIDAY);
-      const ex = extrasFor(w, 'WR69 NMC', 'Diagnostics', FRIDAY);
-      const discs = ex.unavailable.find((i) => i.id === 'rear-discs');
-      return { ok: !!discs && discs.earliest === '2026-11-09' && !ex.items.some((i) => i.id === 'rear-discs'), got: discs ? `Rear discs greyed, earliest ${discs.earliest}` : `Offered: ${ids(ex.items).join(', ')}` };
+      bookExtras(w, 'GNH D19', 'Diagnostics', FRIDAY);
+      const ex = extrasFor(w, 'WRN M69', 'Diagnostics', FRIDAY);
+      const rotors = ex.unavailable.find((i) => i.id === 'rear-rotors');
+      return { ok: !!rotors && rotors.earliest === '2026-11-09' && !ex.items.some((i) => i.id === 'rear-rotors'), got: rotors ? `Rear rotors grayed, earliest ${rotors.earliest}` : `Offered: ${ids(ex.items).join(', ')}` };
     },
   },
   'Nothing due': {
     own: [],
     check(w) {
-      const ex = extrasFor(w, 'KY72 BLN', 'Major service', FRIDAY);
-      return { ok: !!ex.car && !ex.items.length && !ex.unavailable.length, got: `${ex.items.length} offered, ${ex.unavailable.length} greyed` };
+      const ex = extrasFor(w, 'KYB L72', 'Major service', FRIDAY);
+      return { ok: !!ex.car && !ex.items.length && !ex.unavailable.length, got: `${ex.items.length} offered, ${ex.unavailable.length} grayed` };
     },
   },
   'Unknown car': {
     own: [],
     check(w) {
-      const ex = extrasFor(w, 'AB12 CDE', 'Brakes', FRIDAY);
+      const ex = extrasFor(w, 'ABC D12', 'Brakes', FRIDAY);
       return { ok: ex.car === null, got: ex.car ? 'Found a car' : 'No history' };
     },
   },
@@ -163,10 +164,10 @@ const UPSELL = {
 
 const UPSELL_SETUPS = {
   'Fresh load': () => {},
-  'After "Fix my workbays"': (w) => w.Workshop.apply(w.Optimiser.create('all')),
+  'After "Fix my bays and technicians"': (w) => w.Workshop.apply(w.Optimiser.create('all')),
   'After the other upsell bookings': (w, name) => UPSELL_CARS.filter(([reg]) => !UPSELL[name].own.includes(reg)).forEach(([reg, type, date]) => bookExtras(w, reg, type, date)),
   'After a booking and undo': (w, name) => { UPSELL_CARS.filter(([reg]) => UPSELL[name].own.includes(reg)).forEach(([reg, type, date]) => bookExtras(w, reg, type, date)); w.Workshop.undo(); },
-  'Fix, then the other bookings': (w, name) => { UPSELL_SETUPS['After "Fix my workbays"'](w); UPSELL_SETUPS['After the other upsell bookings'](w, name); },
+  'Fix, then the other bookings': (w, name) => { UPSELL_SETUPS['After "Fix my bays and technicians"'](w); UPSELL_SETUPS['After the other upsell bookings'](w, name); },
 };
 
 const GROUPS = [
@@ -230,6 +231,17 @@ async function run() {
     f.remove();
   }
 
+  // US conventions: the shared formats, the planner's date boxes, and no British words anywhere.
+  for (const [name, check] of [['Money, times and dates', checkLocale], ['Planner date boxes', checkDateBoxes], ['No British words', checkWords]]) {
+    let res;
+    try { res = await check(); } catch (e) { res = { ok: false, got: `Error: ${e.message}` }; }
+    total++; if (res.ok) pass++;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>US conventions</td><td>${name}</td><td class="${res.ok ? 'pass' : 'fail'}">${res.ok ? 'Pass' : 'Fail'}</td><td></td>`;
+    tr.lastChild.textContent = res.got || '';
+    rows.appendChild(tr);
+  }
+
   const sum = document.getElementById('sum');
   sum.textContent = `${pass} of ${total} passed`;
   sum.className = pass === total ? 'pass' : 'fail';
@@ -248,12 +260,12 @@ function freshApp() {
   });
 }
 
-const hughes = (w) => w.Workshop.snapshot().cards.find((c) => c.phone === '07700 900456');
+const hughes = (w) => w.Workshop.snapshot().cards.find((c) => c.phone === '(407) 555-0145');
 
 const CALL_SETUPS = {
   'Fresh load': () => {},
-  'After "Fix my workbays"': (w) => w.Workshop.apply(w.Optimiser.create('all')),
-  // Fallback: with Mrs Hughes moved off Friday 8:00 first, Mr Patel should just get 8:00, with no swap.
+  'After "Fix my bays and technicians"': (w) => w.Workshop.apply(w.Optimiser.create('all')),
+  // Fallback: with Ms. Hughes moved off Friday 8:00 first, Mr. Patel should just get 8:00, with no swap.
   'Fallback, 8:00 already free': (w) => {
     const c = hughes(w);
     w.Workshop.apply({ changes: [{ kind: 'move', id: c.id, res: c.res, bay: c.bay, from: ['2026-11-07', 13], to: ['2026-11-07', 14.5] }] });
@@ -261,8 +273,8 @@ const CALL_SETUPS = {
 };
 
 /**
- * Plays Mr Patel's call fast and checks the booking matches what the agent said. Where a swap
- * request appears, approves it, plays Mrs Hughes's call, and checks both moves landed cleanly.
+ * Plays Mr. Patel's call fast and checks the booking matches what the agent said. Where a swap
+ * request appears, approves it, plays Ms. Hughes's call, and checks both moves landed cleanly.
  */
 async function checkCall(w, setup) {
   const sum = await w.Call.start({ speed: 20 });
@@ -270,15 +282,17 @@ async function checkCall(w, setup) {
   const ctx = s.ctx;
   const b = ctx.booked;
   if (!sum || !b) return { ok: false, got: `Not booked. ${s.entries.map((e) => e.text || e.note).slice(-3).join(' | ')}` };
-  const hhmm = (h) => w.Optimiser.rules.hhmm(h).replace(/^0/, '');
+  const hhmm = (h) => w.Optimiser.rules.hhmm(h);
+  const spoken = (h) => w.L.spokenTime(h);
   const said = (st) => st.entries.filter((e) => e.kind === 'line' && e.speaker === 'agent').map((e) => e.text).join(' ');
   const card = w.Workshop.snapshot().cards.find((c) => /^a/.test(c.id) && c.res === b.tech);
   const parts = w.Parts.state();
   const first = b.tech.split(/\s+/)[0];
-  const price = `£${Math.round(ctx.chosen.reduce((a, i) => a + i.price, 0)).toLocaleString('en-GB')}`;
+  const price = w.L.money(ctx.chosen.reduce((a, i) => a + i.price, 0));
   const extrasOnCard = card && ctx.chosen.every((i) => card.l2.toLowerCase().includes(i.name.toLowerCase()));
   const inboundOk = !!card && extrasOnCard && parts.partHolds.length + parts.orders.length > 0
-    && said(s).includes(`with ${first}`) && said(s).includes(`at ${hhmm(b.from)}`) && said(s).includes(price) && s.status === 'ended';
+    && said(s).includes(`with ${first}`) && said(s).includes(`at ${spoken(b.from)}`) && said(s).includes(price) && s.status === 'ended';
+  SAID.push(said(s));
   const got = `${b.tech} ${hhmm(b.from)}, ${ctx.chosen.length} extras ${price}.`;
 
   const swaps = w.Copilot.swaps();
@@ -295,11 +309,12 @@ async function checkCall(w, setup) {
   const mrsH = snap.cards.find((c) => c.id === swap.blocker.id);
   const clean = w.Optimiser.rules.validate(snap, { changes: [{ kind: 'move', id: patel.id }, { kind: 'move', id: mrsH.id }] }).every((x) => x.pass);
   const ok = inboundOk && clean && patel.from[1] === 8 && mrsH.from[0] === alt.date && mrsH.from[1] === alt.from
-    && said(o).includes(`at ${hhmm(alt.from)}`) && w.Parts.state().partHolds.length > 0 && swaps[0].state === 'done';
-  return { ok, got: `${got} Swap: Mr Patel → ${hhmm(patel.from[1])}, Mrs Hughes → ${alt.date} ${hhmm(mrsH.from[1])}, ${clean ? 'no clashes' : 'CLASH'}` };
+    && said(o).includes(`at ${spoken(alt.from)}`) && w.Parts.state().partHolds.length > 0 && swaps[0].state === 'done';
+  SAID.push(said(o));
+  return { ok, got: `${got} Swap: Mr. Patel → ${hhmm(patel.from[1])}, Ms. Hughes → ${alt.date} ${hhmm(mrsH.from[1])}, ${clean ? 'no clashes' : 'CLASH'}` };
 }
 
-/* ---------- the one-click parts order (Mrs Shaw) ---------- */
+/* ---------- the one-click parts order (Ms. Shaw) ---------- */
 
 const PARTS_SETUPS = {
   'Fresh load': async () => {},
@@ -316,7 +331,7 @@ const PARTS_SETUPS = {
 /** Books a car through the copilot's booking form, as an advisor would. ticks: extra ids, or null for the default. */
 async function bookViaForm(w, reg, ticks) {
   const C = w.Copilot;
-  const id = await C.agentStartBooking({ customer: 'Test Customer', phone: '07700 900000', reg, type: 'Major service', date: FRIDAY, window: 'morning' }, 1);
+  const id = await C.agentStartBooking({ customer: 'Test Customer', phone: '(407) 555-0100', reg, type: 'Major service', date: FRIDAY, window: 'morning' }, 1);
   await C.nextStep(id);
   if (ticks && C.bookingInfo(id).extras) C.setExtras(id, ticks);
   if (!C.bookingInfo(id).suggestion) await C.findTechnician(id);
@@ -325,19 +340,19 @@ async function bookViaForm(w, reg, ticks) {
   return { id, booked: !!sug && sug.booked === 0, flag: C.acquisitions().find((m) => m.id === id) };
 }
 
-/** Books Mr Okafor's Kia both ways, refers one, and checks Undo and the other cars. */
+/** Books Mr. Okafor's Kia both ways, refers one, and checks Undo and the other cars. */
 async function checkAcquisition(w) {
   const A = w.Acquisition;
-  const car = w.Vehicles.lookup('KS22 VRT');
+  const car = w.Vehicles.lookup('KSV R23');
   const covers = w.Vehicles.COVERS['Major service'];
   const fails = [];
 
   // Default path: the pads and wipers are ticked, so only the cosmetic marks are reconditioning.
-  const a = await bookViaForm(w, 'KS22 VRT', null);
+  const a = await bookViaForm(w, 'KSV R23', null);
   const r = a.flag && a.flag.result;
   const expect = A.assess(car, FRIDAY, ['front-pads', 'wipers', ...covers]);
   if (!r) return { ok: false, got: `No flag. Booked: ${a.booked}` };
-  if (r.offer !== expect.offer || r.mechanical.length || r.cosmetic.reduce((s, c) => s + c.price, 0) !== 275 || r.offer < 20000 || r.offer > 22000) fails.push(`default offer ${r.offer}`);
+  if (r.offer !== expect.offer || r.mechanical.length || r.cosmetic.reduce((s, c) => s + c.price, 0) !== 400 || r.offer < 20000 || r.offer > 22000) fails.push(`default offer ${r.offer}`);
 
   // Refer marks the planner card; Undo takes it off and the flag waits again.
   w.Copilot.referAcquisition(a.id);
@@ -350,19 +365,19 @@ async function checkAcquisition(w) {
   if (a.flag.state !== 'withdrawn' || w.Workshop.snapshot().cards.some((c) => c.id === a.flag.cardId)) fails.push('undo booking');
 
   // Nothing ticked: the pads and wipers become reconditioning, so the offer drops.
-  const b = await bookViaForm(w, 'KS22 VRT', []);
+  const b = await bookViaForm(w, 'KSV R23', []);
   const rb = b.flag && b.flag.result;
   if (!rb || rb.offer >= r.offer || ['front-pads', 'wipers'].some((x) => !rb.mechanical.some((m) => m.id === x))) fails.push(`nothing-ticked offer ${rb && rb.offer}`);
 
   // Cars the used car team doesn't need get no flag.
   const others = [];
-  for (const reg of ['SC20 UYT', 'YF70 KTO', 'KY72 BLN', 'GN19 HVD', 'AB12 CDE']) {
+  for (const reg of ['LKW T47', 'QFT K70', 'KYB L72', 'GNH D19', 'ABC D12']) {
     const o = await bookViaForm(w, reg, null);
     if (o.flag) others.push(reg);
   }
   if (others.length) fails.push(`flagged ${others.join(', ')}`);
 
-  return { ok: !fails.length, got: `Offer £${r.offer} (range £${r.low}–£${r.high}), £${rb && rb.offer} with nothing ticked; refer and undo ${fails.some((f) => /undo|refer/.test(f)) ? 'FAILED' : 'work'}; other cars ${others.length ? 'FLAGGED' : 'not flagged'}${fails.length ? `. Failed: ${fails.join('; ')}` : ''}` };
+  return { ok: !fails.length, got: `Offer ${w.L.money(r.offer)} (range ${w.L.money(r.low)}–${w.L.money(r.high)}), ${rb ? w.L.money(rb.offer) : 'none'} with nothing checked; refer and undo ${fails.some((f) => /undo|refer/.test(f)) ? 'FAILED' : 'work'}; other cars ${others.length ? 'FLAGGED' : 'not flagged'}${fails.length ? `. Failed: ${fails.join('; ')}` : ''}` };
 }
 
 /** Asks Service's copilot for unapproved work and follows its button to the same Recommended Work screen. */
@@ -377,7 +392,7 @@ async function checkPendingRoute(w) {
   return { ok, got: `Listed 71512, opened ${w.App.view()} on ${tab ? tab.textContent : 'no tab'}, ${go ? 'Get approval and order ready' : 'NO BUTTON'}` };
 }
 
-/** Plays Mrs Shaw's approval call fast, checks everything landed and matches what was said, then undoes it. */
+/** Plays Ms. Shaw's approval call fast, checks everything landed and matches what was said, then undoes it. */
 async function checkApproval(w) {
   const RO = w.RepairOrders;
   const before = RO.totals(RO.get(71512)).total;
@@ -390,7 +405,9 @@ async function checkApproval(w) {
   const ro = RO.get(71512);
   const added = RO.totals(ro).total - before;
   const said = s.entries.filter((e) => e.kind === 'line' && e.speaker === 'agent').map((e) => e.text).join(' ');
-  const hhmm = (h) => w.Optimiser.rules.hhmm(h).replace(/^0/, '');
+  SAID.push(said);
+  const hhmm = (h) => w.Optimiser.rules.hhmm(h);
+  const spoken = (h) => w.L.spokenTime(h);
   const orders = w.Parts.state().orders.filter((o) => /XC40/.test(o.part));
   const arrives = orders.map((o) => o.arrives).sort().pop();
   const snap = w.Workshop.snapshot();
@@ -400,12 +417,74 @@ async function checkApproval(w) {
   const ok = startSection === 'parts' && ro.findings[0].section === 'approved' && ro.findings[0].status === 'approved' && ro.lines.some((l) => l.isNew && l.kind === 'requirement')
     && Math.abs(added - ctx.price) < 1 && orders.length === 2 && orders.every((o) => o.kind === 'order')
     && card && card.from[0] > arrives && clean && brakesTechs.includes(card.res)
-    && said.includes(`£${ctx.price}`) && said.includes(`at ${hhmm(slot.from)}`) && said.includes(slot.tech.split(' ')[0]);
+    && said.includes(w.L.money(ctx.price)) && said.includes(`at ${spoken(slot.from)}`) && said.includes(slot.tech.split(' ')[0]);
   w.Copilot.undoPlan();
   const after = RO.get(71512);
   const undone = after.findings[0].status === 'recommended' && after.findings[0].section === 'approval' && !!after.findings[0].priced && Math.abs(RO.totals(after).total - before) < 0.01
     && !w.Workshop.snapshot().cards.some((c) => c.id === 'r71512') && !w.Parts.state().orders.some((o) => /XC40/.test(o.part));
-  return { ok: ok && undone, got: `£${ctx.price} added (${added.toFixed(2)}), parts arrive ${arrives}, return ${card.from[0]} ${hhmm(card.from[1])} with ${card.res}, ${clean ? 'no clashes' : 'CLASH'}, undo ${undone ? 'reverses it all' : 'FAILED'}` };
+  return { ok: ok && undone, got: `${w.L.money(ctx.price)} added (${added.toFixed(2)}), parts arrive ${arrives}, return ${card.from[0]} ${hhmm(card.from[1])} with ${card.res}, ${clean ? 'no clashes' : 'CLASH'}, undo ${undone ? 'reverses it all' : 'FAILED'}` };
+}
+
+/* ---------- US conventions ---------- */
+
+// What the agent said on each call played above, scanned for British words at the end.
+const SAID = [];
+
+/** The shared formats in js/locale.js. Spoken times are left to the call checks. */
+function checkLocale() {
+  const L = window.L;
+  const cases = [
+    [L.money(1234.5), '$1,235'], [L.money(-5, { cents: true }), '-$5.00'], [L.money(165, { cents: true }), '$165.00'],
+    [L.moneyShort(2130000), '$2.13M'], [L.moneyShort(45200), '$45K'], [L.approx(5940), '$5,900'],
+    [L.time(8), '8:00 AM'], [L.time(13.5), '1:30 PM'], [L.time(12), '12:00 PM'], [L.time(0), '12:00 AM'], [L.hourLabel(15), '3p'],
+    [L.dateMedium('2026-11-04'), 'Nov 4, 2026'], [L.dateLong('2026-11-06'), 'Friday, November 6, 2026'], [L.dayShort('2026-11-06'), 'Fri, Nov 6'],
+    [L.withTax(100).toFixed(2), '106.50'], [L.HOME, 'Orlando'],
+  ];
+  const bad = cases.filter(([got, want]) => got !== want);
+  return { ok: !bad.length, got: bad.length ? bad.map(([got, want]) => `${got} (want ${want})`).join('; ') : `${cases.length} formats as expected, e.g. ${cases[0][0]}, ${cases[7][0]}, ${cases[11][0]}` };
+}
+
+/** The From box reads "Nov 4, 2026", follows a date picked in its hidden input, and search uses it. */
+async function checkDateBoxes() {
+  const f = await freshApp();
+  const w = f.contentWindow;
+  try {
+    const box = () => w.document.querySelector('[data-a="pl-date"][data-v="pl-to"]');
+    const input = w.document.querySelector('#pl-to');
+    const before = box().textContent.trim();
+    input.value = '2026-11-10';
+    input.dispatchEvent(new w.Event('change', { bubbles: true }));
+    const picked = box().textContent.trim();
+    const searched = w.Workshop.search(w.document.querySelector('main'));
+    const after = box().textContent.trim();
+    const ok = before === 'Nov 18, 2026' && picked === 'Nov 10, 2026' && searched && after === 'Nov 10, 2026'
+      && w.document.querySelector('[data-a="pl-date"][data-v="pl-from"]').textContent.trim() === 'Nov 4, 2026';
+    return { ok, got: `To box ${before}, picked ${picked}, after search ${after}` };
+  } finally { f.remove(); }
+}
+
+// Whole words only, so "Discovery" or "motor" never match.
+const BRITISH = /£|\b(tyres?|labour|colours?|centre|catalogue|kerbed|diary|VHC|MOT|VAT|Mrs|whilst|fortnight|utilis\w*|optimis\w*|authoris\w*|organis\w*|litres?|petrol|registration|discs?|ramps?|valet)\b/i;
+
+/** Planner, repair orders, a booking with its extras, BI's store comparison and every call: no British words. */
+async function checkWords() {
+  const f = await freshApp();
+  const w = f.contentWindow;
+  const seen = [];
+  const look = (where) => { const m = w.document.body.innerText.match(BRITISH); if (m) seen.push(`${where}: "${m[0]}"`); };
+  try {
+    look('planner');
+    const id = await w.Copilot.agentStartBooking({ customer: 'Test Customer', phone: '(407) 555-0100', reg: 'LKW T47', type: 'Major service', date: FRIDAY, window: 'morning' }, 1);
+    await w.Copilot.nextStep(id);
+    look('booking extras');
+    w.App.showRoProgress(); look('repair order progress');
+    w.App.showRo(71512); look('repair order 71512');
+    w.App.openApp('bi');
+    await w.Copilot.send('Compare my stores');
+    look('BI');
+    SAID.forEach((text, i) => { const m = text.match(BRITISH); if (m) seen.push(`call ${i + 1}: "${m[0]}"`); });
+    return { ok: !seen.length && SAID.length > 0, got: seen.length ? seen.join('; ') : `None in 5 screens and ${SAID.length} call transcripts` };
+  } finally { f.remove(); }
 }
 
 // Inside the hidden frame, loading the scripts above is all this page does.

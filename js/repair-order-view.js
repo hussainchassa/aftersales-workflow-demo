@@ -11,7 +11,7 @@ window.RepairOrderView = (function () {
   const RO = window.RepairOrders;
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ic = (name, cls) => `<svg class="i ${cls || ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-  const num = (v) => Number(v || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const num = (v) => window.L.number(v, 2);
 
   /** DMS-style date and time, e.g. 11/4/2026 5:00 PM. */
   function when([date, hour]) {
@@ -27,8 +27,8 @@ window.RepairOrderView = (function () {
 
   const PANELS = {
     'Due In': [['Vehicle Arrived, Not Received', 33], ['Repair Orders Not Arrived', 203], ['Appointments Not Arrived', 17]],
-    'Health Check Progress': [['Awaiting Parts', 11], ['Awaiting Approval', 13], ['Awaiting Sending', 21], ['Awaiting Labor', 112]],
-    'Work In Progress': [['Not Started', 1547], ['Work In Progress', 193, 'wip'], ['Resume', 23], ['Awaiting Authorization', 24], ['On Hold', 27], ['Quality Control', 1], ['60-Day Warranty Claim Authorisation', 2]],
+    'Inspection Progress': [['Awaiting Parts', 11], ['Awaiting Approval', 13], ['Awaiting Sending', 21], ['Awaiting Labor', 112]],
+    'Work In Progress': [['Not Started', 1547], ['Work In Progress', 193, 'wip'], ['Resume', 23], ['Awaiting Authorization', 24], ['On Hold', 27], ['Quality Control', 1], ['60-Day Warranty Claim Authorization', 2]],
     'Due Out': [['Completed', 150], ['Costed', 0], ['Contacted', 0]],
   };
 
@@ -60,7 +60,7 @@ window.RepairOrderView = (function () {
   function renderProgress(mount) {
     mount.innerHTML = `<div class="ro-page"><div class="ro-tools"><span class="sp"></span>${ic('report', 'sm')}${ic('dn', 'sm')}${ic('up', 'sm')}</div>
       <div class="ro-prep">Preparation: Included</div>
-      <div class="ro-board"><div class="ro-col">${panel('Due In')}${panel('Health Check Progress')}</div><div class="ro-col">${panel('Work In Progress')}</div><div class="ro-col">${panel('Due Out')}</div></div></div>`;
+      <div class="ro-board"><div class="ro-col">${panel('Due In')}${panel('Inspection Progress')}</div><div class="ro-col">${panel('Work In Progress')}</div><div class="ro-col">${panel('Due Out')}</div></div></div>`;
   }
 
   /* ---------- the repair order page ---------- */
@@ -90,7 +90,7 @@ window.RepairOrderView = (function () {
   /* ---------- Recommended Work, as the DMS lays it out ---------- */
 
   const SECTIONS = [['parts', 'Awaiting Parts'], ['labor', 'Awaiting Labor'], ['approval', 'Awaiting Approval']];
-  const dayShort = (iso) => AS.dateOf(AS.toN(iso)).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+  const dayShort = (iso) => window.L.weekdayShort(iso);
 
   /** Whether the parts are here: a tick when they're on the shelf, otherwise when they'd arrive. */
   function availability(f) {
@@ -109,7 +109,7 @@ window.RepairOrderView = (function () {
     const desc = f.note ? `${f.title} - ${f.note.split('.')[0]}` : f.title;
     return `<tr class="${live ? 'rw-live' : ''}"><td><span class="rw-box"></span></td><td class="rw-desc">${esc(desc)}</td><td>${esc(f.checklist || '')}</td><td>${esc(ro.account.split(' ')[0])}</td>
       <td class="n">${num(p.labor)}</td><td class="n">${num(p.parts)}</td><td class="c">${availability(f)}</td><td class="c">${f.priced && f.parts.length ? ic('check', 'sm ok') : ''}</td>
-      <td class="n">${num(p.nonLabor)}</td><td class="n">${num(total)}</td><td class="n">${num(total * (1 + RO.VAT))}</td><td>${esc(f.by)}</td>
+      <td class="n">${num(p.nonLabor)}</td><td class="n">${num(total)}</td><td class="n">${num(total * (1 + RO.TAX))}</td><td>${esc(f.by)}</td>
       <td class="rw-icons">${ic('doc', 'sm')}${ic('disc', 'sm')}${live ? `<button class="btn s p rw-go" data-a="ro-approve" data-v="${ro.id}" title="The AI agent prices it, phones the customer for approval, then orders the parts and books the work">${ic('sparks', 'sm')} Get approval and order</button>` : ''}</td></tr>`;
   }
 
@@ -120,13 +120,13 @@ window.RepairOrderView = (function () {
     const total = items.reduce((a, f) => a + RO.itemTotal(f), 0);
     return `<section class="ro-sheet rw-sec"><h2>${esc(title)}</h2>${toolbar}
       <div class="tw"><table class="rd rw-t"><thead><tr><th></th><th>Description</th><th>Checklist</th><th>Account</th><th class="n">Labor</th><th class="n">Parts</th><th class="c">Available</th><th class="c">Alternatives</th><th class="n">Non-Labor</th><th class="n">Total</th><th class="n">Total (With Tax)</th><th>Identified By</th><th></th></tr></thead>
-      <tbody>${items.map((f) => itemRow(ro, f)).join('')}<tr class="rw-sum"><td colspan="8"></td><td class="n"><b>Total Cost</b></td><td class="n"><b>${num(total)}</b></td><td class="n"><b>${num(total * (1 + RO.VAT))}</b></td><td colspan="2"></td></tr></tbody></table></div></section>`;
+      <tbody>${items.map((f) => itemRow(ro, f)).join('')}<tr class="rw-sum"><td colspan="8"></td><td class="n"><b>Total Cost</b></td><td class="n"><b>${num(total)}</b></td><td class="n"><b>${num(total * (1 + RO.TAX))}</b></td><td colspan="2"></td></tr></tbody></table></div></section>`;
   }
 
   function recommendedTab(ro) {
     const t = RO.recommendedTotals(ro);
     const done = ro.findings.filter((f) => f.section === 'approved').map((f) => `<div class="ro-sheet rw-done">${ic('check', 'sm')}<div><b>${esc(f.title)}: approved by ${esc(ro.customer)} on the call.</b>
-      <span>Added to Repair Details as requirement ${esc(f.requirement)}, parts ordered, return visit ${esc(AS.dateOf(AS.toN(f.booking.date)).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' }))} at ${window.Optimiser.rules.hhmm(f.booking.from)} with ${esc(f.booking.tech)}.</span>
+      <span>Added to Repair Details as requirement ${esc(f.requirement)}, parts ordered, return visit ${esc(window.L.dayLong(f.booking.date))} at ${window.Optimiser.rules.hhmm(f.booking.from)} with ${esc(f.booking.tech)}.</span>
       <span class="rw-links"><button class="ro-lnk" data-a="ro-tab" data-v="Repair Details">View Repair Details</button><button class="ro-lnk" data-a="go-planner">Open planner</button></span></div></div>`).join('');
     return `<div class="ro-icons rw-head">${['heart', 'restart', 'arrow', 'back'].map((n) => ic(n, 'sm')).join('')}</div>
       <div class="ro-sheet"><table class="rd rw-sumt"><thead><tr><th>Description</th><th class="n">Excluding Tax</th><th class="n">Including Tax</th></tr></thead><tbody>
@@ -145,7 +145,7 @@ window.RepairOrderView = (function () {
     let body;
     if (tab === 'Repair Details') {
       body = `<div class="ro-icons">${HEAD_ICONS.map((n) => ic(n, 'sm')).join('')}</div>
-        <div class="ro-sheet ro-totals">${cell('Account', esc(ro.account), 'wide')}${cell('Status', ic('warn-fill', 'sm warn'))}${cell('Cash', ic('check', 'sm ok'))}${cell('Load Hours', num(t.load))}${cell('Order Number', '')}${cell('Odometer', ro.odometer.toLocaleString('en-GB'))}${cell('Invoice AWs', num(t.aws))}${cell('Labor', num(t.labor))}${cell('Parts', num(t.parts))}${cell('Non-Labor', num(t.nonLabor))}${cell('Sub Total', num(t.sub))}${cell('Tax', num(t.tax))}${cell('Invoice Total', num(t.total))}</div>
+        <div class="ro-sheet ro-totals">${cell('Account', esc(ro.account), 'wide')}${cell('Status', ic('warn-fill', 'sm warn'))}${cell('Cash', ic('check', 'sm ok'))}${cell('Load Hours', num(t.load))}${cell('Order Number', '')}${cell('Odometer', ro.odometer.toLocaleString('en-US'))}${cell('Invoice AWs', num(t.aws))}${cell('Labor', num(t.labor))}${cell('Parts', num(t.parts))}${cell('Non-Labor', num(t.nonLabor))}${cell('Sub Total', num(t.sub))}${cell('Tax', num(t.tax))}${cell('Invoice Total', num(t.total))}</div>
         <div class="ro-sheet ro-acct"><label><span>Account</span><select disabled><option></option></select></label><span class="sp"></span><span class="ro-search">${ic('search', 'sm')}</span></div>
         ${detailsTable(ro)}`;
     } else if (tab === 'Recommended Work') body = recommendedTab(ro);

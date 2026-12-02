@@ -1,7 +1,7 @@
 /*
  * Swapping into a customer's preferred time. When the time a caller wanted is taken,
  * findSwap works out whose single appointment is in the way, what would move, and
- * which other times would suit that customer. Nothing here changes the diary: the
+ * which other times would suit that customer. Nothing here changes the schedule: the
  * swap is only applied after an advisor approves the request AND the other customer
  * says yes on the phone. Uses Optimiser's rules, so a swap obeys the same shift,
  * absence, clash, bay and apprentice checks as everything else.
@@ -40,7 +40,7 @@ window.Swap = (function () {
     const out = [];
     [blocker.from[0], nextWorking(blocker.from[0])].forEach((date, dayIdx) => {
       for (let h = dayIdx ? 8 : 9; h + dur <= LATEST; h += 0.5) {
-        const bay = fits(snap, cards, blocker.res, date, h, h + dur, 'ramp', job, blocker.bay);
+        const bay = fits(snap, cards, blocker.res, date, h, h + dur, 'bay', job, blocker.bay);
         if (bay) { out.push({ date, from: h, to: h + dur, res: blocker.res, bay }); break; }
       }
     });
@@ -79,7 +79,7 @@ window.Swap = (function () {
     return null;
   }
 
-  /** The two moves as one change set, checked for clashes. Null if the diary no longer allows it. */
+  /** The two moves as one change set, checked for clashes. Null if the schedule no longer allows it. */
   function swapPlan(swap, choice) {
     const alt = swap.alternatives[choice];
     const b = swap.blocker;

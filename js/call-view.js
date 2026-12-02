@@ -22,7 +22,7 @@ window.CallView = (function () {
   function ringHtml(caller, answering) {
     const car = caller.car;
     const out = st().direction === 'outbound';
-    const carLine = car ? `<div class="ring-car"><span class="plate">${esc(car.reg)}</span>${esc(car.registered.slice(0, 4))} ${esc(car.make)} ${esc(car.model)}${out ? '' : ` · last in ${esc(window.Matching.dayShort(car.visits[car.visits.length - 1][0]).split(' ').slice(2).join(' '))}`}</div>` : '';
+    const carLine = car ? `<div class="ring-car"><span class="plate">${esc(car.reg)}</span>${esc(car.registered.slice(0, 4))} ${esc(car.make)} ${esc(car.model)}${out ? '' : ` · last in ${esc(window.L.monthName(car.visits[car.visits.length - 1][0]))}`}</div>` : '';
     if (out) {
       return `<div class="ring-top"><span class="ring-ic out">${ic('phone')}</span><div><b>Calling ${esc(caller.name)}</b><span>${esc(caller.phone)} · outgoing, approved by you</span></div></div>
         ${carLine}<div class="ring-acts"><span class="ring-agent on">${ic('spark', 'sm')} The AI agent is calling…</span></div>`;

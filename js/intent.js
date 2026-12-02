@@ -21,7 +21,7 @@ window.Intent = (function () {
     ['utilisation', /utili[sz]|under[- ]?used|idle/],
     ['efficiency', /efficien/],
     ['elr', /labou?r rate|\belr\b|recovery rate/],
-    ['vhcConv', /vhc conver|health check conver|conversion|upsell/],
+    ['vhcConv', /vhc conver|mpi conver|inspection conver|health check conver|conversion|upsell/],
     ['comeback', /come ?backs?|rework|first[- ]time fix|repeat repair/],
     ['csi', /\bcsi\b|satisf|\bnps\b/],
     ['leadDays', /lead[- ]time/],
@@ -36,12 +36,12 @@ window.Intent = (function () {
   ];
 
   const TOPIC_WORDS = [
-    ['capacity', /capacity|\bload\b|planner|diary|unallocated|booked in|absen|holiday|sickness|next (week|fortnight|two weeks)|coming up|ahead/],
-    ['vhc', /\bvhc\b|health checks?/],
+    ['capacity', /capacity|\bload\b|planner|diary|schedule|unallocated|booked in|absen|holiday|vacation|\bpto\b|sickness|sick|next (week|fortnight|two weeks)|coming up|ahead/],
+    ['vhc', /\bvhc\b|\bmpis?\b|multi-?point|inspections?\b|health checks?/],
     ['customer', /customers?\b|satisf|\bcsi\b|come ?backs?/],
-    ['technicians', /technicians?|\btechs?\b|mechanics?|workshop team|workshop performance/],
+    ['technicians', /technicians?|\btechs?\b|mechanics?|workshop team|workshop performance|shop team|shop performance/],
     ['financial', /financ|\bmoney\b|profit|revenue|turnover|takings|labou?r and parts|parts and labou?r/],
-    ['branches', /compare (the |my |our )?(branch|site)|(branch|site)(es|s)? (compar|league)|which (branch|site)|(best|worst) (branch|site)|\b(branches|sites)\b/],
+    ['branches', /compare (the |my |our )?(branch|site|store|location)|(branch|site|store|location)(es|s)? (compar|league)|which (branch|site|store|location)|(best|worst) (branch|site|store|location)|\b(branches|sites|stores|locations|rooftops)\b/],
     ['overview', /how('s| is| are| am| have)\b.*(perform|doing|going|look|tracking|been)|perform|overview|summary|overall|dashboard|snapshot|how('s| is) (business|it going)|health of/],
   ];
 
@@ -49,7 +49,7 @@ window.Intent = (function () {
   const OUT_OF_SCOPE = /\b(new car|used car|car sales|vehicle sales|stock turn|payroll|finance agreement|f&i|weather|share price)\b/;
   const WRITE = /^(please |can you |could you |pls )?(allocate|assign|move|reschedule|re-schedule|book in|cancel|delete|post|send|approve|change|update|edit)\b/;
   const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-  const BY_WORDS = [['tech', /by (technician|tech|mechanic)s?|per (technician|tech)/], ['branch', /by (branch|site)|per (branch|site)|across (branch|site)/], ['type', /by (job |work )?(type|department)|per (job )?type/], ['make', /by (make|manufacturer|franchise|brand)/], ['advisor', /by (service )?advis[eo]rs?|per advis[eo]r/]];
+  const BY_WORDS = [['tech', /by (technician|tech|mechanic)s?|per (technician|tech)/], ['branch', /by (branch|site|store|location)|per (branch|site|store|location)|across (branch|site|store|location)/], ['type', /by (job |work )?(type|department)|per (job )?type/], ['make', /by (make|manufacturer|franchise|brand)/], ['advisor', /by (service )?advis[eo]rs?|per advis[eo]r/]];
 
   const monthStart = (y, m) => AS.toN(new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10));
   const monthEnd = (y, m) => AS.toN(new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10));
@@ -119,8 +119,11 @@ window.Intent = (function () {
   function parseEntities(raw, t) {
     const out = {};
     let m;
-    if ((m = t.match(/\b(?:branch|site)\s*([123])\b/))) out.branch = Number(m[1]) - 1;
-    if (/\b(all|every) (branch|branches|site|sites)\b|\bgroup[- ]wide\b/.test(t)) out.branch = null;
+    // A store by name ("just Winter Park"), or by number as before ("branch 2", "store 2").
+    const storeHit = [/\borlando\b/, /\bwinter park\b/, /\bkissimm?ee\b/].findIndex((re) => re.test(t));
+    if (storeHit >= 0) out.branch = storeHit;
+    else if ((m = t.match(/\b(?:branch|site|store|location)\s*#?([123])\b/))) out.branch = Number(m[1]) - 1;
+    if (/\b(all|every) (branch|branches|site|sites|store|stores|location|locations)\b|\bgroup[- ]wide\b/.test(t)) out.branch = null;
     const techNames = AS.TECHS.map((x) => x.name);
     const techs = findPerson(raw, t, techNames);
     if (techs.length > 1) out.ambiguous = techs.map((x) => x.name);
@@ -131,7 +134,7 @@ window.Intent = (function () {
     const makeHit = [['BMW', /\bbmw\b/], ['Mercedes-Benz', /\bmercedes|\bmerc\b/], ['Jaguar', /\bjaguar\b|\bjag\b/], ['Audi', /\baudi\b/], ['Volkswagen', /\bvolkswagen\b|\bvw\b/], ['Ford', /\bford\b/]].find(([, re]) => re.test(t));
     if (makeHit) out.make = AS.MAKES.indexOf(makeHit[0]);
 
-    const typeHit = [['MOT', /\bmots?\b/], ['Warranty', /\bwarrant/], ['Tyres', /\btyres?\b/], ['Internal', /\binternal\b/], ['Repair', /\brepairs?\b/], ['Service', /\b(service|services|servicing)\b(?! (advis|manager|department))/]].find(([, re]) => re.test(t));
+    const typeHit = [['Maintenance', /\bmaintenance\b|\boil changes?\b|\bmots?\b/], ['Warranty', /\bwarrant/], ['Tires', /\btires?\b|\btyres?\b/], ['Internal', /\binternal\b/], ['Repair', /\brepairs?\b/], ['Service', /\b(service|services|servicing)\b(?! (advis|manager|department))/]].find(([, re]) => re.test(t));
     if (typeHit && !/customer service/.test(t)) out.type = AS.TYPES.indexOf(typeHit[0]);
     return out;
   }
@@ -150,7 +153,7 @@ window.Intent = (function () {
     const scoped = /after[\s-]?sales?/.test(t);
 
     if (/^(hi|hello|hey|morning|good morning|thanks|thank you|cheers)\b[\s!.]*$/.test(t)) {
-      return reply('Hello. Ask me how the workshop is performing and I\'ll build a dashboard from the job data.', ['How is my aftersales performing?']);
+      return reply('Hello. Ask me how the service department is performing and I\'ll build a dashboard from the job data.', ['How is my aftersales performing?']);
     }
     if (/^(yes|yep|apply( it| the plan)?|do it|go ahead|approve( it)?|confirm)\b/.test(t)) return { kind: 'approve' };
     if (/^undo\b/.test(t)) return { kind: 'undo' };
@@ -163,7 +166,7 @@ window.Intent = (function () {
       return { kind: 'optimise', focus: bayWord && !techWord ? 'bays' : techWord && !bayWord ? 'techs' : 'all' };
     }
     if (WRITE.test(t)) {
-      return { kind: 'reply', text: "I don't make one-off moves or post anything. I can work out a plan for the whole diary, and you approve it before anything changes.", chips: ['Fix my technician allocation'], planner: true };
+      return { kind: 'reply', text: "I don't make one-off moves or post anything. I can work out a plan for the whole schedule, and you approve it before anything changes.", chips: ['Fix my technician allocation'], planner: true };
     }
     if (/losing money|lose money|lost money|leak|wast(e|ed|ing)|on the table|work ?bays?|\bramps?\b/.test(t)) {
       const s = prev ? Object.assign({}, prev) : defaultState();
@@ -185,7 +188,7 @@ window.Intent = (function () {
       }
     }
     if (OUT_OF_SCOPE.test(body)) {
-      return reply("I only have aftersales data here: workshop jobs, technicians, parts, health checks, customer scores and the planner. I can't answer that one.", ['How is my aftersales performing?']);
+      return reply("I only have aftersales data here: service jobs, technicians, parts, inspections, customer scores and the planner. I can't answer that one.", ['How is my aftersales performing?']);
     }
     if (/\b(reset|clear|remove) (the )?(filters?|everything)\b|\bstart again\b/.test(t) && prev) {
       const s = Object.assign({}, prev, { branch: null, tech: null, type: null, make: null, advisor: null, hidden: [], range: PRESETS.last90(), compare: 'previous', question: raw });
@@ -223,7 +226,7 @@ window.Intent = (function () {
     const hasFilter = range || 'branch' in ents || ents.tech != null || ents.type != null || ents.make != null || ents.advisor != null || compare || byHit || grainHit;
 
     if (!metrics.length && !topics.length && !hasFilter && !scoped && !why) {
-      return reply('I can\'t turn that into a dashboard yet. I can cover sales and profit, technician efficiency and utilisation, health checks, customer scores, branch comparisons and upcoming workshop load, for any period.', ['How is my aftersales performing?', 'Which technicians are under-utilised?', 'Compare my branches']);
+      return reply('I can\'t turn that into a dashboard yet. I can cover sales and profit, technician efficiency and utilization, inspections, customer scores, store comparisons and upcoming workshop load, for any period.', ['How is my aftersales performing?', 'Which technicians are under-utilized?', 'Compare my stores']);
     }
 
     const followUp = prev && !topics.includes('overview');
@@ -288,7 +291,7 @@ window.Intent = (function () {
     }
 
     if (s.topics.includes('capacity') && s.branch != null && s.branch !== 0 && s.topics.length === 1) {
-      return reply('Planner data in this demo only covers the Branch 1 main diary, so I can\'t show upcoming load for that branch.', ["What's coming up in the planner?"]);
+      return reply('Planner data in this demo only covers the Orlando main schedule, so I can\'t show upcoming load for that store.', ["What's coming up in the planner?"]);
     }
 
     if (s.topics[0] !== 'capacity') {
@@ -356,7 +359,7 @@ window.Intent = (function () {
         w('headline'),
         w('leak', 'Money left on the table', { span: 12 }),
         w('kpis', 'Headline numbers', { metrics: KPI.overview, span: 12 }),
-        w('stack', 'Labour and parts sales', { span: 7 }),
+        w('stack', 'Labor and parts sales', { span: 7 }),
         w('trend', 'Efficiency', { metric: 'efficiency', by: 'branch', span: 5 }),
         w('scorecard', 'Scorecard', { by: 'branch', span: 12 }),
         w('rank', 'Gross profit by job type', { metric: 'gp', by: 'type', span: 5 }),
@@ -365,8 +368,8 @@ window.Intent = (function () {
       case 'financial': return [
         w('headline', null, { metric: focus || 'sales' }),
         w('kpis', 'Headline numbers', { metrics: KPI.financial, span: 12 }),
-        w('stack', 'Labour and parts sales', { span: 12 }),
-        w('rank', 'Gross profit by branch', { metric: 'gp', by: 'branch', span: 4 }),
+        w('stack', 'Labor and parts sales', { span: 12 }),
+        w('rank', 'Gross profit by store', { metric: 'gp', by: 'branch', span: 4 }),
         w('rank', 'Gross profit by job type', { metric: 'gp', by: 'type', span: 4 }),
         w('rank', 'Sales by make', { metric: 'sales', by: 'make', span: 4 }),
         w('seg', 'Sales mix by job type', { metric: 'sales', by: 'type', span: 12 }),
@@ -394,10 +397,10 @@ window.Intent = (function () {
       case 'vhc': return [
         w('headline', null, { metric: 'vhcConv' }),
         w('kpis', 'Headline numbers', { metrics: KPI.vhc, span: 12 }),
-        w('trend', 'VHC conversion over time', { metric: 'vhcConv', by: 'branch', span: 7 }),
-        w('rank', 'VHC conversion by advisor', { metric: 'vhcConv', by: 'advisor', span: 5, low: true }),
-        w('rank', 'Work identified by branch', { metric: 'vhcIdent', by: 'branch', span: 6 }),
-        w('rank', 'Work sold by branch', { metric: 'vhcSold', by: 'branch', span: 6 }),
+        w('trend', 'MPI conversion over time', { metric: 'vhcConv', by: 'branch', span: 7 }),
+        w('rank', 'MPI conversion by advisor', { metric: 'vhcConv', by: 'advisor', span: 5, low: true }),
+        w('rank', 'Work identified by store', { metric: 'vhcIdent', by: 'branch', span: 6 }),
+        w('rank', 'Work sold by store', { metric: 'vhcSold', by: 'branch', span: 6 }),
       ];
       case 'customer': return [
         w('headline', null, { metric: focus === 'comeback' ? 'comeback' : 'csi' }),
@@ -409,12 +412,12 @@ window.Intent = (function () {
       ];
       case 'branches': return [
         w('headline', null, { metric: focus || 'sales' }),
-        w('scorecard', 'Branch league table', { by: 'branch', span: 12 }),
-        w('trend', 'Sales by branch', { metric: 'sales', by: 'branch', span: 6, zeroBase: true }),
-        w('trend', 'Efficiency by branch', { metric: 'efficiency', by: 'branch', span: 6 }),
-        w('rank', 'Gross profit by branch', { metric: 'gp', by: 'branch', span: 4 }),
-        w('rank', 'VHC conversion by branch', { metric: 'vhcConv', by: 'branch', span: 4 }),
-        w('rank', 'Customer satisfaction by branch', { metric: 'csi', by: 'branch', span: 4 }),
+        w('scorecard', 'Store league table', { by: 'branch', span: 12 }),
+        w('trend', 'Sales by store', { metric: 'sales', by: 'branch', span: 6, zeroBase: true }),
+        w('trend', 'Efficiency by store', { metric: 'efficiency', by: 'branch', span: 6 }),
+        w('rank', 'Gross profit by store', { metric: 'gp', by: 'branch', span: 4 }),
+        w('rank', 'MPI conversion by store', { metric: 'vhcConv', by: 'branch', span: 4 }),
+        w('rank', 'Customer satisfaction by store', { metric: 'csi', by: 'branch', span: 4 }),
       ];
       case 'leakage': return [
         w('headline'),
@@ -431,7 +434,7 @@ window.Intent = (function () {
         w('headline', null, { metric: focus, why: true }),
         w('kpis', 'The change', { metrics: focus ? [focus] : [], hero: true, span: 12 }),
         w('trend', `${M[focus].label} over time`, { metric: focus, by: 'branch', span: 12 }),
-        w('drivers', 'What moved it, by branch', { metric: focus, by: 'branch', span: 4 }),
+        w('drivers', 'What moved it, by store', { metric: focus, by: 'branch', span: 4 }),
         w('drivers', 'What moved it, by technician', { metric: focus, by: 'tech', span: 4 }),
         w('drivers', 'What moved it, by job type', { metric: focus, by: 'type', span: 4 }),
       ];
@@ -440,7 +443,7 @@ window.Intent = (function () {
         if (s.metrics.length === 1) out.push(w('kpis', M[s.metrics[0]].label, { metrics: s.metrics, hero: true, span: 12 }));
         else out.push(w('kpis', 'Headline numbers', { metrics: s.metrics, span: 12 }));
         s.metrics.forEach((k) => {
-          out.push(w('trend', `${M[k].label} over time`, { metric: k, by: 'branch', span: 12, zeroBase: M[k].kind === 'gbp' || M[k].kind === 'hrs' }));
+          out.push(w('trend', `${M[k].label} over time`, { metric: k, by: 'branch', span: 12, zeroBase: M[k].kind === 'money' || M[k].kind === 'hrs' }));
         });
         const k = s.metrics[0];
         ['tech', 'type', 'advisor'].forEach((d) => out.push(w('rank', `${M[k].label} by ${dimName(d)}`, { metric: k, by: d, span: 4, limit: s.top || 10, low: s.direction === 'low' })));
@@ -450,7 +453,7 @@ window.Intent = (function () {
     }
   }
 
-  function dimName(d) { return { branch: 'branch', tech: 'technician', type: 'job type', make: 'make', advisor: 'advisor' }[d]; }
+  function dimName(d) { return { branch: 'store', tech: 'technician', type: 'job type', make: 'make', advisor: 'advisor' }[d]; }
 
   /** Adjusts a layout to the active filters so no widget shows a meaningless split. */
   function adapt(widgets, s) {
@@ -516,7 +519,7 @@ window.Intent = (function () {
 
   const TOPIC_TITLE = {
     overview: 'Aftersales performance', financial: 'Sales and profit', technicians: 'Technician performance',
-    leakage: 'Where the money is going', vhc: 'Vehicle health checks', customer: 'Customer experience', branches: 'Branch comparison', capacity: 'Upcoming workshop load',
+    leakage: 'Where the money is going', vhc: 'Multi-point inspections', customer: 'Customer experience', branches: 'Store comparison', capacity: 'Upcoming shop load',
   };
 
   function buildSpec(s) {
@@ -548,7 +551,7 @@ window.Intent = (function () {
 
     const forward = s.topics.length === 1 && s.topics[0] === 'capacity';
     let title;
-    if (s.topics[0] === 'why') title = `Why ${M[s.focus].label.toLowerCase().replace('vhc', 'VHC')} moved`;
+    if (s.topics[0] === 'why') title = `Why ${M[s.focus].label.toLowerCase().replace('mpi', 'MPI')} moved`;
     else if (s.topics[0] === 'metric') title = s.metrics.map((k) => M[k].label).join(', ');
     else title = s.topics.length > 1 ? s.topics.map((x) => TOPIC_TITLE[x] || 'More').slice(0, 2).join(' and ') : TOPIC_TITLE[s.topics[0]];
 

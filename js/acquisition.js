@@ -2,7 +2,7 @@
  * Service line acquisition: whether the used car team would want a service customer's
  * car, and a suggested offer for it, built from its condition and how badly it's needed.
  * Stock needs, retail and trade prices are invented sample data, standing in for the
- * used car team's stock list and a price guide like Autotrader or CAP HPI.
+ * used car team's stock list and a price guide like Kelley Blue Book or Black Book.
  */
 window.Acquisition = (function () {
   'use strict';
@@ -11,15 +11,15 @@ window.Acquisition = (function () {
   const V = window.Vehicles;
 
   const RULES = {
-    PREP: 450, // valet, MOT and warranty, on every car bought
+    PREP: 600, // detail, safety inspection and warranty, on every car bought
     MARGIN_HIGH: 0.09, // accepted when the car is badly needed
     MARGIN_NORMAL: 0.14,
     MARGIN_FLOOR: 0.07, // the most the used car manager would go to
     RANGE_BELOW: 0.03,
     MAX_AGE_YEARS: 6,
-    AVG_MILES_YEAR: 7500, // UK average
+    AVG_MILES_YEAR: 13500, // US average
     MILES_STRETCH: 0.4, // within 40% of average counts as usual mileage
-    PER_MILE: 0.06, // retail moves this much per mile away from average
+    PER_MILE: 0.10, // retail moves this much per mile away from average
     FAST_SALE_DAYS: 21,
   };
 
@@ -28,18 +28,18 @@ window.Acquisition = (function () {
   const NEEDS = {
     'Kia Sportage': { inStock: 0, sold: [12, 15], waiting: 3 },
     'Jaguar E-Pace': { inStock: 2, sold: [38, 44], waiting: 0 },
-    'Audi A4': { inStock: 3, sold: [29, 35], waiting: 0 },
+    'Audi Q5': { inStock: 3, sold: [29, 35], waiting: 0 },
     'Volkswagen Tiguan': { inStock: 4, sold: [21, 26], waiting: 1 },
-    'Volkswagen Golf': { inStock: 3, sold: [18, 22], waiting: 1 },
+    'Volkswagen Jetta': { inStock: 3, sold: [18, 22], waiting: 1 },
     'Volvo XC40': { inStock: 2, sold: [18, 24], waiting: 0 },
-    'Ford Transit': { inStock: 1, sold: [30], waiting: 0 },
+    'Ford F-250': { inStock: 1, sold: [30], waiting: 0 },
     'BMW X3': { inStock: 2, sold: [33, 40], waiting: 0 },
-    'Skoda Octavia': { inStock: 2, sold: [25, 31], waiting: 0 },
+    'Honda CR-V': { inStock: 2, sold: [25, 31], waiting: 0 },
   };
 
   // Retail and trade prices at average mileage, by make and model and year registered.
   const GUIDE = {
-    'Kia Sportage': { 2022: { retail: 23995, trade: 19800 } },
+    'Kia Sportage': { 2023: { retail: 24495, trade: 19900 } },
   };
 
   const keyOf = (car) => Object.keys(NEEDS).find((k) => `${car.make} ${car.model}`.startsWith(k)) || null;
@@ -79,17 +79,17 @@ window.Acquisition = (function () {
     const open = car.flags.filter((f) => f[0] === lastCheck && !done.has(f[1]));
     if (open.some((f) => f[2] === 'red')) return null;
 
-    // Retail, adjusted for mileage; under £50 either way reads as "in line".
+    // Retail, adjusted for mileage; under $50 either way reads as "in line".
     const adjust = Math.round(((avgMiles - miles) * RULES.PER_MILE) / 5) * 5;
     const mileAdj = Math.abs(adjust) < 50 ? 0 : adjust;
     const retail = guide.retail + mileAdj;
 
-    // Reconditioning: cosmetic marks always; health-check items only if they aren't fixed this visit.
+    // Reconditioning: cosmetic marks always; inspection items only if they aren't fixed this visit.
     const cosmetic = (car.cosmetic || []).map(([, note, price]) => ({ note, price }));
     const mechanical = open.map(([, id]) => {
       const item = V.ITEMS[id];
       const parts = item.parts.reduce((a, [p, qty]) => a + window.Parts.price(p) * qty, 0);
-      return { id, note: item.name, price: Math.round(parts + item.hrs * window.Optimiser.rules.LABOUR_RATE) };
+      return { id, note: item.name, price: Math.round(parts + item.hrs * window.Optimiser.rules.LABOR_RATE) };
     });
     const fixedNow = car.flags.filter((f) => f[0] === lastCheck && done.has(f[1])).map((f) => V.ITEMS[f[1]].name);
     const cosmeticCost = cosmetic.reduce((a, c) => a + c.price, 0);
@@ -108,25 +108,25 @@ window.Acquisition = (function () {
       {
         head: 'Good condition.',
         text: [
-          `Full service history at Branch 1 (${car.visits.length} visits).`,
+          `Full service history at ${window.L.HOME} (${car.visits.length} visits).`,
           fixedNow.length ? `${list(fixedNow)} ${plural(fixedNow.length, 'is', 'are')} being done on this visit.` : '',
           mechanical.length ? `Still to fix: ${lower(list(mechanical.map((m) => m.note)))}.` : '',
           cosmetic.length ? `${words[cosmetic.length] || cosmetic.length} cosmetic ${plural(cosmetic.length, 'mark', 'marks')}.` : '',
         ].filter(Boolean).join(' '),
       },
-      { head: `${mileAdj > 0 ? 'Low' : mileAdj < 0 ? 'High' : 'Average'} mileage`, text: `for its age, about ${miles.toLocaleString('en-GB')} miles.` },
+      { head: `${mileAdj > 0 ? 'Low' : mileAdj < 0 ? 'High' : 'Average'} mileage`, text: `for its age, about ${window.L.number(miles)} miles.` },
     ];
 
     const lines = [
       { label: 'Retail price (similar cars)', amount: guide.retail },
       mileAdj ? { label: `Mileage, ${mileAdj > 0 ? 'below' : 'above'} average`, amount: mileAdj } : null,
-      { label: 'Cosmetic reconditioning', note: notes(cosmetic.map((c) => `${c.note} £${c.price}`)), amount: -cosmeticCost },
+      { label: 'Cosmetic reconditioning', note: notes(cosmetic.map((c) => `${c.note} ${window.L.money(c.price)}`)), amount: -cosmeticCost },
       {
         label: 'Mechanical reconditioning',
-        note: mechanical.length ? notes(mechanical.map((m) => `${m.note} £${m.price}`)) : fixedNow.length ? `${list(fixedNow)} ${plural(fixedNow.length, 'is', 'are')} being fixed on this visit` : 'Nothing outstanding',
+        note: mechanical.length ? notes(mechanical.map((m) => `${m.note} ${window.L.money(m.price)}`)) : fixedNow.length ? `${list(fixedNow)} ${plural(fixedNow.length, 'is', 'are')} being fixed on this visit` : 'Nothing outstanding',
         amount: -mechanicalCost,
       },
-      { label: 'Standard prep: valet, MOT, warranty', amount: -RULES.PREP },
+      { label: 'Standard prep: detail, safety inspection, warranty', amount: -RULES.PREP },
       { label: `Margin: ${Math.round(RULES.MARGIN_HIGH * 100)}%, thinner because it's in high need`, note: `Normally ${Math.round(RULES.MARGIN_NORMAL * 100)}%`, amount: -margin },
     ].filter(Boolean);
 

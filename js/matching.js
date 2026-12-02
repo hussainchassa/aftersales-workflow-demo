@@ -14,13 +14,13 @@ window.Matching = (function () {
   const R = window.Optimiser.rules;
 
   // needsSeniorTech treats Brakes, Major service and Diagnostics as senior work
-  // (over 2 hours, or diagnostics), so apprentices only get Tyres and Diesel.
+  // (over 2 hours, or diagnostics), so apprentices only get Tires and Diesel.
   const TYPES = [
-    { id: 'Brakes', noun: 'brake', std: 2.2, kind: 'ramp', desc: 'Brake pads and discs' },
-    { id: 'Tyres', noun: 'tyre', std: 1.5, kind: 'tyre', desc: 'Tyres and alignment' },
-    { id: 'Major service', noun: 'major service', std: 2.6, kind: 'ramp', desc: 'Major service' },
-    { id: 'Diesel', noun: 'diesel', std: 2.0, kind: 'ramp', desc: 'Diesel: DPF and injector work' },
-    { id: 'Diagnostics', noun: 'diagnostics', std: 1.2, kind: 'ramp', desc: 'Diagnostics' },
+    { id: 'Brakes', noun: 'brake', std: 2.2, kind: 'bay', desc: 'Brake pads and rotors' },
+    { id: 'Tires', noun: 'tire', std: 1.5, kind: 'tire', desc: 'Tires and alignment' },
+    { id: 'Major service', noun: 'major service', std: 2.6, kind: 'bay', desc: 'Major service' },
+    { id: 'Diesel', noun: 'diesel', std: 2.0, kind: 'bay', desc: 'Diesel: DPF and injector work' },
+    { id: 'Diagnostics', noun: 'diagnostics', std: 1.2, kind: 'bay', desc: 'Diagnostics' },
   ];
   const typeOf = (id) => TYPES.find((t) => t.id === id);
 
@@ -36,7 +36,7 @@ window.Matching = (function () {
 
   // [jobs, speed (clocked ÷ standard), comebacks]. Shaped for the five demo scenarios:
   // Brakes, one clear best. Diesel, the best is away until Friday. Diagnostics, fast
-  // but more comebacks vs slower and clean. Major service, four equals. Tyres, a
+  // but more comebacks vs slower and clean. Major service, four equals. Tires, a
   // newer technician with a strong one to back them up.
   const PROFILES = {
     Brakes: {
@@ -55,7 +55,7 @@ window.Matching = (function () {
       'Ana Ceban': [35, 1.0, 1], 'Hugin Technician': [34, 1.01, 1], 'John TECH Celeste': [36, 0.99, 1],
       'Megan Livermore': [33, 1.0, 1], 'Daniel Smith': [14, 1.24, 2], 'Megan Megan Tech': [12, 1.28, 2],
     },
-    Tyres: {
+    Tires: {
       'Lewis Durkin': [40, 0.92, 0], 'Megan Walker - Tech': [4, 0.96, 0], 'Mark Tech Bacalla': [15, 1.12, 1],
       'Ant Tech': [18, 1.2, 2], 'Esme Apprentice': [9, 1.3, 1],
     },
@@ -136,8 +136,8 @@ window.Matching = (function () {
   /* ---------- finding slots ---------- */
 
   const firstName = (name) => name.split(/\s+/)[0];
-  const dayName = (date) => AS.dateOf(AS.toN(date)).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
-  const dayShort = (date) => AS.dateOf(AS.toN(date)).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const dayName = (date) => window.L.weekday(date);
+  const dayShort = (date) => window.L.dayShort(date); // "Fri, Nov 6"
   function dayWord(date, snap) {
     const d = AS.toN(date) - AS.toN(snap.today);
     return d === 0 ? 'today' : d === 1 ? 'tomorrow' : dayName(date);

@@ -2,8 +2,12 @@
 .planner { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--gutter); }
 
 .pl-toolbar { position: relative; flex: none; height: 41px; display: flex; align-items: center; gap: 6px; padding: 0 10px; background: var(--toolbar); }
-.pl-toolbar input[type="date"] { width: 118px; height: 26px; padding: 0 5px; border: 1px solid #c9c8ce; border-radius: 4px; background: #fff; }
-.pl-toolbar input[type="date"]:focus { outline: 2px solid #111; outline-offset: -1px; border-radius: 4px; }
+.pl-date { position: relative; display: inline-flex; }
+.pl-date-btn { width: 118px; height: 26px; padding: 0 6px; display: flex; align-items: center; justify-content: space-between; gap: 4px; border: 1px solid #c9c8ce; border-radius: 4px; background: #fff; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.pl-date-btn:focus-visible { outline: 2px solid #111; outline-offset: -1px; }
+.pl-date-btn .i { color: #6b6a72; }
+/* The native input stays under the box so the browser's picker opens in the right place. */
+.pl-date-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 .pl-go { width: 26px; height: 26px; border: 0; border-radius: 4px; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .pl-go:hover { background: var(--brand-600); }
 .pl-check { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2); cursor: pointer; margin-left: 6px; padding-right: 12px; border-right: 1px solid #d6d5da; height: 26px; }

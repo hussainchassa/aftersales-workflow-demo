@@ -1,5 +1,5 @@
 /*
- * Works out an improvement plan against the live diary, then shows it for approval.
+ * Works out an improvement plan against the live schedule, then shows it for approval.
  * Nothing here changes the diary: Workshop.apply() does that, after a person approves.
  *
  * Rules are hard constraints, re-tested by validate() on the finished plan:
@@ -15,28 +15,30 @@ window.Optimiser = (function () {
 
   const abs = (date, hour) => AS.toN(date) * 24 + hour;
   const overlaps = (a1, a2, b1, b2) => a1 < b2 && b1 < a2;
-  const hhmm = (h) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
+  const hhmm = (h) => window.L.time(h); // 9.5 → "9:30 AM". Kept under this name, so its callers needn't change.
   const when = (date, h) => `${AS.fmtShort(AS.toN(date))} ${hhmm(h)}`;
   const ceilQuarter = (h) => Math.ceil(h * 4 - 1e-9) / 4;
   const dowOf = (date) => AS.dateOf(AS.toN(date)).getUTCDay();
-  const gbp = (v) => AS.approx(v);
-  // Service's own Branch 1 labour rate, fixed so planning never reads BI's figures.
-  // Set to the effective rate BI calculated when the apps were separated.
-  const LABOUR_RATE = 144.7069493559405;
+  const dollars = (v) => AS.approx(v);
+  // Orlando's posted labor rate: what a customer is quoted, and fixed so planning never reads
+  // BI's figures. BI's effective labor rate runs lower, as it always does once discounts,
+  // warranty and internal work are counted in.
+  const LABOR_RATE = 165;
 
   const jobKind = (job) => {
     const t = `${job.l1} ${job.l2}`;
-    if (/tyres?\b/i.test(t)) return 'tyre';
-    if (/\bMOT\b/.test(job.l2) && !/service/i.test(job.l2)) return 'mot';
-    return 'ramp';
+    // Tire fitting needs the tire bay; a tire rotation goes on a normal bay with the oil change.
+    if (/\b(tires?|tyres?)\b(?! rotation)/i.test(t)) return 'tire';
+    if (/\bexpress\b/i.test(job.l2)) return 'express';
+    return 'bay';
   };
   const needsSeniorTech = (job) => job.hrs > 2 || /warranty|diagnos|timing|clutch|investigation/i.test(job.l2);
   const isApprentice = (name) => /apprentice/i.test(name);
   const baysFor = (kind, all) => {
-    const ramps = all.filter((b) => b.startsWith('Ramp'));
-    if (kind === 'mot') return ['MOT lane', ...ramps];
-    if (kind === 'tyre') return ['Tyre bay', ...ramps];
-    return ramps;
+    const numbered = all.filter((b) => /^Bay \d/.test(b));
+    if (kind === 'express') return ['Express lane', ...numbered];
+    if (kind === 'tire') return ['Tire bay', ...numbered];
+    return numbered;
   };
 
   function techBusy(snap, name, a1, a2) {
@@ -84,7 +86,7 @@ window.Optimiser = (function () {
         const date = AS.toIso(d);
         freed += Math.max(0, 17.5 - (date === snap.today ? snap.nowHour : 8));
       }
-      rows.push([c.l1, c.bay, longBay, `${c.hrs.toFixed(1)}-hour job. It ties up a ramp until ${AS.fmtShort(AS.toN(c.to[0]))}`]);
+      rows.push([c.l1, c.bay, longBay, `${c.hrs.toFixed(1)}-hour job. It ties up a bay until ${AS.fmtShort(AS.toN(c.to[0]))}`]);
       changes.push({ kind: 'bay', id: c.id, bay: longBay });
       c.bay = longBay;
     });
@@ -168,7 +170,7 @@ window.Optimiser = (function () {
     return { changes, rows, hours, unplaced };
   }
 
-  /* ---------- independent checks on the finished diary ---------- */
+  /* ---------- independent checks on the finished schedule ---------- */
 
   function validate(snap, plan) {
     const touched = new Set(plan.changes.filter((c) => c.kind !== 'hold').map((c) => (c.kind === 'book' ? `b${c.id}` : c.id)));
@@ -199,7 +201,7 @@ window.Optimiser = (function () {
   /* ---------- building a plan ---------- */
 
   const ITEMS = {
-    holds: { group: 'bays', doing: 'Moving parked vehicles to the holding yard' },
+    holds: { group: 'bays', doing: 'Moving parked vehicles to the back lot' },
     long: { group: 'bays', doing: 'Moving the long job to the long-stay bay' },
     reassign: { group: 'techs', doing: 'Reassigning jobs from technicians who are away' },
     book: { group: 'techs', doing: 'Booking unallocated jobs onto free technicians' },
@@ -207,7 +209,7 @@ window.Optimiser = (function () {
 
   function build(selected, focus) {
     const snap = window.Workshop.snapshot();
-    const rate = LABOUR_RATE;
+    const rate = LABOR_RATE;
     const on = (id) => selected.has(id);
 
     // Order matters: clearing bays first gives the bookings more room.
@@ -219,27 +221,27 @@ window.Optimiser = (function () {
 
     const items = [
       {
-        id: 'holds', title: `Clear ${holds.changes.length} parked vehicles off ramps`,
-        why: 'These vehicles sit on Ramps 4 and 5 with nobody working on them. They can wait in the holding yard. Your workshop controller moves them.',
-        gain: `${Math.round(holds.freed)} ramp hours freed`, changes: holds.changes, rows: holds.rows,
-        logText: `${holds.changes.length} parked vehicles moved to the holding yard`,
+        id: 'holds', title: `Clear ${holds.changes.length} parked vehicles out of bays`,
+        why: 'These vehicles sit in Bays 4 and 5 with nobody working on them. They can wait in the back lot. Your shop foreman moves them.',
+        gain: `${Math.round(holds.freed)} bay hours freed`, changes: holds.changes, rows: holds.rows,
+        logText: `${holds.changes.length} parked vehicles moved to the back lot`,
       },
       {
         id: 'long', title: 'Move the 110-hour Mercedes to the long-stay bay',
-        why: "A job this long doesn't need a full ramp for 12 days, and the long-stay bay is free.",
-        gain: `${Math.round(long.freed)} ramp hours freed`, changes: long.changes, rows: long.rows,
+        why: "A job this long doesn't need a full bay for 12 days, and the long-stay bay is free.",
+        gain: `${Math.round(long.freed)} bay hours freed`, changes: long.changes, rows: long.rows,
         logText: 'Long job moved to the long-stay bay',
       },
       {
         id: 'reassign', title: `Reassign ${reassign.changes.length} jobs from technicians who are away`,
         why: "Both jobs are booked on technicians who are on holiday today, so they won't get done as planned.",
-        gain: `${reassign.hours.toFixed(1)} h, ${gbp(reassign.hours * rate)}`, changes: reassign.changes, rows: reassign.rows,
+        gain: `${reassign.hours.toFixed(1)} h, ${dollars(reassign.hours * rate)}`, changes: reassign.changes, rows: reassign.rows,
         logText: `${reassign.changes.length} jobs reassigned to technicians who are in`,
       },
       {
         id: 'book', title: `Book ${book.changes.length} unallocated jobs onto free technicians`,
         why: 'These jobs have no technician or bay yet, while technicians have free time on the same days.',
-        gain: `${book.hours.toFixed(1)} h, ${gbp(book.hours * rate)}`, changes: book.changes, rows: book.rows,
+        gain: `${book.hours.toFixed(1)} h, ${dollars(book.hours * rate)}`, changes: book.changes, rows: book.rows,
         logText: `${book.changes.length} jobs booked with a technician and bay`,
       },
     ].map((x) => Object.assign(x, ITEMS[x.id], { on: on(x.id), rowHead }));
@@ -253,15 +255,15 @@ window.Optimiser = (function () {
     const stats = [
       { label: 'Changes', value: String(changes.length) },
       { label: 'Job hours', value: `${hours.toFixed(1)} h` },
-      { label: 'Ramp hours', value: `${Math.round(freed)} h` },
+      { label: 'Bay hours', value: `${Math.round(freed)} h` },
     ];
     const plan = {
       focus, items, changes, stats, hours, freed, rate, unplaced, selected,
       value: hours * rate,
       summary: changes.length
-        ? `I can make ${changes.length} changes to the diary${hours ? `, placing ${hours.toFixed(1)} job hours worth about ${gbp(hours * rate)} in labour` : ''}${freed ? `${hours ? ' and' : ','} freeing ${Math.round(freed)} ramp hours` : ''}.`
-        : selected.size ? "There's nothing left in the diary for me to change." : 'Tick at least one improvement to build a plan.',
-      doneText: `${hours ? `${hours.toFixed(1)} job hours are now placed. ` : ''}${freed ? `${Math.round(freed)} ramp hours are freed. ` : ''}New and moved cards are highlighted.`,
+        ? `I can make ${changes.length} changes to the schedule${hours ? `, placing ${hours.toFixed(1)} job hours worth about ${dollars(hours * rate)} in labor` : ''}${freed ? `${hours ? ' and' : ','} freeing ${Math.round(freed)} bay hours` : ''}.`
+        : selected.size ? "There's nothing left in the schedule for me to change." : 'Check at least one improvement to build a plan.',
+      doneText: `${hours ? `${hours.toFixed(1)} job hours are now placed. ` : ''}${freed ? `${Math.round(freed)} bay hours are freed. ` : ''}New and moved cards are highlighted.`,
     };
     plan.checks = validate(snap, plan);
     return plan;
@@ -296,13 +298,13 @@ window.Optimiser = (function () {
     const allPass = plan.checks.every((c) => c.pass);
     const blocked = plan.unplaced.length ? `<div class="plan-note">${ic('alert', 'sm')}<div><b>${plan.unplaced.length} jobs I couldn't place</b><span>${esc(plan.unplaced.join(', '))}. No free technician and bay on the due date, so these need a person.</span></div></div>` : '';
     mount.innerHTML = `<div class="dash" id="dash">
-      <div class="d-top"><div><h1>Improvement plan</h1><p class="d-q">${ic('spark', 'sm')}<span>Branch 1 main diary, next 14 days. Untick anything you don't want.</span></p></div><span class="sp"></span><button class="btn s ghost" data-a="go-planner">${ic('back', 'sm')} Technician planner</button></div>
-      <div class="plan-sum">${plan.stats.map((x) => `<div class="kpi"><div class="kpi-l">${esc(x.label)}</div><div class="kpi-n">${esc(x.value)}</div></div>`).join('')}<div class="kpi"><div class="kpi-l">Labour in those hours</div><div class="kpi-n">${esc(gbp(plan.value))}</div></div></div>
-      <h2 class="plan-g">Workbays</h2>${group('bays')}
+      <div class="d-top"><div><h1>Improvement plan</h1><p class="d-q">${ic('spark', 'sm')}<span>Orlando main schedule, next 14 days. Uncheck anything you don't want.</span></p></div><span class="sp"></span><button class="btn s ghost" data-a="go-planner">${ic('back', 'sm')} Technician planner</button></div>
+      <div class="plan-sum">${plan.stats.map((x) => `<div class="kpi"><div class="kpi-l">${esc(x.label)}</div><div class="kpi-n">${esc(x.value)}</div></div>`).join('')}<div class="kpi"><div class="kpi-l">Labour in those hours</div><div class="kpi-n">${esc(dollars(plan.value))}</div></div></div>
+      <h2 class="plan-g">Bays</h2>${group('bays')}
       <h2 class="plan-g">Technician optimisation</h2>${group('techs')}
       ${blocked}
       <div class="plan-checks" aria-label="Plan checks">${plan.checks.map((c) => `<span class="${c.pass ? 'pass' : 'fail'}">${ic(c.pass ? 'check' : 'alert', 'sm')}${esc(c.label)}</span>`).join('')}</div>
-      <footer class="prov">${ic('info', 'sm')}<span>Labour value uses the Branch 1 labour rate of ${esc(AS.format('elr', plan.rate))} an hour. It's an estimate of the work placed, not guaranteed extra sales. Sample data.</span></footer>
+      <footer class="prov">${ic('info', 'sm')}<span>Labor value uses Orlando's posted labor rate of ${esc(AS.format('elr', plan.rate))} an hour. It's an estimate of the work placed, not guaranteed extra sales. Sample data.</span></footer>
       <div class="plan-bar"><span class="sm">${esc(plan.summary)}</span><span class="sp"></span><button class="btn s" data-a="plan-preview" ${plan.changes.length ? '' : 'disabled'}>Preview on planner</button><button class="btn s p" data-a="plan-apply" ${plan.changes.length && allPass ? '' : 'disabled'}>Apply ${plan.changes.length} changes</button></div>
     </div>`;
   }
@@ -317,8 +319,8 @@ window.Optimiser = (function () {
     mount.querySelector('#dash').scrollTop = top;
   }
 
-  // Shared with Matching, so new appointments obey the same diary rules as plans.
-  const rules = { LABOUR_RATE, abs, overlaps, hhmm, when, ceilQuarter, dowOf, techBusy, techAway, bayBusy, baysFor, isApprentice, needsSeniorTech, dayLoad, validate };
+  // Shared with Matching, so new appointments obey the same schedule rules as plans.
+  const rules = { LABOR_RATE, abs, overlaps, hhmm, when, ceilQuarter, dowOf, techBusy, techAway, bayBusy, baysFor, isApprentice, needsSeniorTech, dayLoad, validate };
 
   return { create, render, toggle, rules };
 })();

@@ -1,7 +1,7 @@
 /*
  * Works out the extra work worth offering on a booking call: what the schedule says
- * is due or coming up, and what the customer turned down on a health check in the
- * last 12 months. Only items whose parts can be in Branch 1 by the end of the working
+ * is due or coming up, and what the customer turned down on an inspection in the
+ * last 12 months. Only items whose parts can be in Orlando by the end of the working
  * day before the appointment are offerable; the rest are listed with their earliest day.
  *
  * Returns plain data with reasons written to be read out, so a person or a future
@@ -14,18 +14,18 @@ window.Upsell = (function () {
   const V = window.Vehicles;
   const P = window.Parts;
 
-  const VAT = 0.2;
+  const TAX = window.L.TAX_RATE;
   const COMING_MILES = 3000;
   const COMING_DAYS = 91;
   const FLAG_DAYS = 365;
   const TOP = 3;
   const MONTH = 30.44;
 
-  const labourRate = () => window.Optimiser.rules.LABOUR_RATE;
+  const laborRate = () => window.Optimiser.rules.LABOR_RATE;
 
-  const fmtMiles = (n) => Math.round(n).toLocaleString('en-GB');
-  const monthYear = (iso) => AS.dateOf(AS.toN(iso)).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
-  const monthName = (iso) => AS.dateOf(AS.toN(iso)).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
+  const fmtMiles = (n) => Math.round(n).toLocaleString('en-US');
+  const monthYear = (iso) => window.L.monthYear(iso);
+  const monthName = (iso) => window.L.monthName(iso);
   const every = (months) => (months % 12 === 0 && months >= 24 ? `${months / 12} years` : `${months} months`);
 
   /** Where the schedule stands for one item: due, coming up, or neither. */
@@ -56,7 +56,7 @@ window.Upsell = (function () {
     return null;
   }
 
-  /** The latest health-check flag the customer turned down, if it still stands. */
+  /** The latest inspection flag the customer turned down, if it still stands. */
   function turnedDown(car, id, date) {
     const done = car.done[id];
     return car.flags
@@ -76,7 +76,7 @@ window.Upsell = (function () {
    * The order extras are offered in. Negative when a should come before b.
    * Each item has: safety (true/false), kind ('due' | 'coming' | null),
    * share (how far past due, as a fraction of its interval; higher is more overdue),
-   * flagged (turned down before) and price (inc VAT).
+   * flagged (turned down before) and price (incl. tax).
    */
   function compare(a, b) {
     if (a.safety !== b.safety) return a.safety ? -1 : 1;
@@ -116,7 +116,7 @@ window.Upsell = (function () {
       const partsCost = item.parts.reduce((a, [part, qty]) => a + P.price(part) * qty, 0);
       const out = {
         id, name: item.name, reason, tags, hours: item.hrs,
-        price: Math.round((partsCost + item.hrs * labourRate()) * (1 + VAT)),
+        price: Math.round((partsCost + item.hrs * laborRate()) * (1 + TAX)),
         safety: !!item.safety, kind: status ? status.kind : null, share: status ? status.share : -Infinity, flagged: !!flag,
       };
       if (covers.includes(id)) { covered.push(out); return; }
@@ -130,5 +130,5 @@ window.Upsell = (function () {
     return { car, reg: car.reg, mileage: miles, estimated: !request.mileage, lastVisit: car.visits[car.visits.length - 1], items: offer, covered, unavailable };
   }
 
-  return { extras, compare, VAT };
+  return { extras, compare, TAX };
 })();

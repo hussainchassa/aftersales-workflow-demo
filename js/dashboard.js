@@ -6,6 +6,7 @@ window.Dashboard = (function () {
   'use strict';
 
   const AS = window.AS;
+  const L = window.L;
   const M = AS.METRICS;
   const Intent = window.Intent;
   const Charts = window.Charts;
@@ -14,20 +15,20 @@ window.Dashboard = (function () {
   const fmt = (k, v) => AS.format(k, v);
   const fmtFull = (k, v) => AS.format(k, v, { full: true });
 
-  // Colour follows the entity: Branch 2 and Labour keep their slot in every chart.
-  const BRANCH_COLOR = { 'Branch 1': Charts.COLORS[0], 'Branch 2': Charts.COLORS[1], 'Branch 3': Charts.COLORS[2] };
+  // Color follows the entity: each store and Labor keep their slot in every chart.
+  const BRANCH_COLOR = Object.fromEntries(AS.BRANCHES.map((name, i) => [name, Charts.COLORS[i]]));
   const SERIES_COLOR = (name, i) => BRANCH_COLOR[name] || Charts.COLORS[i % Charts.COLORS.length];
 
   /* ---------- axis formats ---------- */
   function axisFormatter(key) {
     const kind = M[key].kind;
     return (v) => {
-      if (kind === 'gbp' || kind === 'gbpr') return Math.abs(v) >= 1e6 ? '£' + (v / 1e6).toFixed(1) + 'm' : Math.abs(v) >= 1e4 ? '£' + Math.round(v / 1e3) + 'k' : '£' + Math.round(v).toLocaleString('en-GB');
+      if (kind === 'money' || kind === 'moneyRate') return L.moneyShort(v, 1);
       if (kind === 'pct') return Math.round(v * 100) + '%';
       if (kind === 'pct1') return (v * 100).toFixed(1) + '%';
-      if (kind === 'hrs') return Math.round(v).toLocaleString('en-GB');
+      if (kind === 'hrs') return L.number(v);
       if (kind === 'days' || kind === 'score') return String(Number(v.toFixed(1)));
-      return Math.round(v).toLocaleString('en-GB');
+      return L.number(v);
     };
   }
 
@@ -37,7 +38,7 @@ window.Dashboard = (function () {
     if (M[key].target == null || v == null || fmt(key, v) === fmt(key, M[key].target)) return false;
     return M[key].up ? v < M[key].target : v > M[key].target;
   };
-  const lower = (key) => M[key].label.toLowerCase().replace('vhc', 'VHC');
+  const lower = (key) => M[key].label.toLowerCase().replace('mpi', 'MPI');
   const badWord = (key) => (M[key].up ? 'down' : 'up');
   const isAre = (key) => (/(sales|hours|cards|sold|clocked|identified)$/i.test(M[key].label) ? 'are' : 'is');
   const aTarget = (key) => { const t = fmt(key, M[key].target); return `${/^(8|11|18)/.test(t) ? 'an' : 'a'} ${t} target`; };
@@ -72,8 +73,8 @@ window.Dashboard = (function () {
     if (s.topics[0] === 'leakage' && AS.attendanceValid(s)) {
       const l = AS.leakage(Intent.filterOf(s));
       return {
-        title: `You're leaving about ${AS.approx(l.perWeek)} a week on the table: ${AS.approx(l.bay.perWeek)} in blocked workbays and ${AS.approx(l.tech.perWeek)} in technician time.`,
-        detail: `That's about ${AS.approx(l.total)} of labour sales over ${s.range.label.toLowerCase()}. Each lost hour is counted once, under one cause.`,
+        title: `You're leaving about ${AS.approx(l.perWeek)} a week on the table: ${AS.approx(l.bay.perWeek)} in blocked bays and ${AS.approx(l.tech.perWeek)} in technician time.`,
+        detail: `That's about ${AS.approx(l.total)} of labor sales over ${s.range.label.toLowerCase()}. Each lost hour is counted once, under one cause.`,
       };
     }
 
@@ -93,7 +94,7 @@ window.Dashboard = (function () {
       if (AS.attendanceValid(s)) {
         const l = AS.leakage(Intent.filterOf(s));
         if (l.perWeek >= 100) {
-          title = `${lead}${join} you're leaving about ${AS.approx(l.perWeek)} a week on the table in workbays and technician time.`;
+          title = `${lead}${join} you're leaving about ${AS.approx(l.perWeek)} a week on the table in bays and technician time.`;
           const split = worstGroup(s, 'efficiency');
           if (split && missesTarget('efficiency', split.worst.v)) detail = `${split.worst.name} is the weakest on efficiency at ${fmt('efficiency', split.worst.v)}, while ${split.best.name} is at ${fmt('efficiency', split.best.v)}.`;
           return { title, detail };
@@ -106,7 +107,7 @@ window.Dashboard = (function () {
         const parts = [];
         if (split && missesTarget('efficiency', split.worst.v)) parts.push(`${split.worst.name} is the weakest on efficiency at ${fmt('efficiency', split.worst.v)}, while ${split.best.name} is at ${fmt('efficiency', split.best.v)}.`);
         const vhcSplit = worstGroup(s, 'vhcConv');
-        if (vhcSplit && missesTarget('vhcConv', vhcSplit.worst.v)) parts.push(`${vhcSplit.worst.name} is also below target on health checks at ${fmt('vhcConv', vhcSplit.worst.v)}.`);
+        if (vhcSplit && missesTarget('vhcConv', vhcSplit.worst.v)) parts.push(`${vhcSplit.worst.name} is also below target on inspections at ${fmt('vhcConv', vhcSplit.worst.v)}.`);
         detail = parts.join(' ');
       } else {
         title = `${lead}, and every core measure is on target.`;
@@ -233,8 +234,8 @@ window.Dashboard = (function () {
       const labour = AS.series(f, 'labour', bks, null)[0];
       const parts = AS.series(f, 'parts', bks, null)[0];
       if (!labour || !parts) return null;
-      const series = [{ name: 'Labour', color: Charts.COLORS[0], values: labour.values }, { name: 'Parts', color: Charts.COLORS[1], values: parts.values }];
-      const table = { columns: ['Period', 'Labour', 'Parts', 'Total'], rows: bks.map((b, i) => [b.label, fmtFull('sales', series[0].values[i]), fmtFull('sales', series[1].values[i]), fmtFull('sales', (series[0].values[i] || 0) + (series[1].values[i] || 0))]) };
+      const series = [{ name: 'Labor', color: Charts.COLORS[0], values: labour.values }, { name: 'Parts', color: Charts.COLORS[1], values: parts.values }];
+      const table = { columns: ['Period', 'Labor', 'Parts', 'Total'], rows: bks.map((b, i) => [b.label, fmtFull('sales', series[0].values[i]), fmtFull('sales', series[1].values[i]), fmtFull('sales', (series[0].values[i] || 0) + (series[1].values[i] || 0))]) };
       const { el, body } = card(w, { sub: `Sales ${bucketWord(bks)}`, table });
       Charts.columns(body, { labels: bks.map((b) => b.label), series, fmt: (v) => fmt('sales', v), axisFmt: axisFormatter('sales'), aria: w.title });
       return el;
@@ -264,7 +265,7 @@ window.Dashboard = (function () {
       if (allEmph) rows.forEach((r) => { r.emph = undefined; });
       const table = { columns: [Intent.dimName(w.by)[0].toUpperCase() + Intent.dimName(w.by).slice(1), M[key].label], rows: rows.map((r) => [r.name, fmtFull(key, r.value)]) };
       const { el, body } = card(w, { sub: lowFirst ? 'Lowest first' : null, table });
-      Charts.rankBars(body, { rows, fmt: (v) => fmt(key, v), target, limit: w.limit, metricName: M[key].label, emphNote: target && !allEmph ? (M[key].up ? 'Coloured bars are below target' : 'Coloured bars are above target') : null });
+      Charts.rankBars(body, { rows, fmt: (v) => fmt(key, v), target, limit: w.limit, metricName: M[key].label, emphNote: target && !allEmph ? (M[key].up ? 'Colored bars are below target' : 'Colored bars are above target') : null });
       return el;
     },
 
@@ -352,11 +353,11 @@ window.Dashboard = (function () {
       const l = AS.leakage(Intent.filterOf(s));
       const el = document.createElement('section');
       el.className = 'w s12 leak';
-      // Reporting only: where the money went. Fixing the diary is Service's job, so there's no way across from here.
+      // Reporting only: where the money went. Fixing the schedule is Service's job, so there's no way across from here.
       const option = (title, gbp, lines) => `<div class="leak-o"><span class="leak-ot">${esc(title)}</span><span class="leak-ov">${esc(AS.approx(gbp))}<small> a week</small></span>${lines.map((x) => `<span class="leak-ol">${esc(x)}</span>`).join('')}</div>`;
-      el.innerHTML = `<div class="leak-s"><h3>${esc(w.title)}</h3><div class="leak-n">${esc(AS.approx(l.perWeek))}<small> a week</small></div><p>Estimated labour sales lost to avoidable idle time, ${esc(s.range.label.toLowerCase())}.</p></div>
-      ${option('Workbays', l.bay.perWeek, [`${Math.round(l.bay.hrs).toLocaleString('en-GB')} technician hours lost to blocked bays`, 'Vehicles parked on ramps with nobody working on them'])}
-      ${option('Technician optimisation', l.tech.perWeek, [`${Math.round(l.tech.noJobHrs).toLocaleString('en-GB')} hours attended with no job allocated`, `${Math.round(l.tech.effHrs).toLocaleString('en-GB')} hours clocked but not sold`])}`;
+      el.innerHTML = `<div class="leak-s"><h3>${esc(w.title)}</h3><div class="leak-n">${esc(AS.approx(l.perWeek))}<small> a week</small></div><p>Estimated labor sales lost to avoidable idle time, ${esc(s.range.label.toLowerCase())}.</p></div>
+      ${option('Bays', l.bay.perWeek, [`${Math.round(l.bay.hrs).toLocaleString('en-US')} technician hours lost to blocked bays`, 'Vehicles parked in bays with nobody working on them'])}
+      ${option('Technician optimization', l.tech.perWeek, [`${Math.round(l.tech.noJobHrs).toLocaleString('en-US')} hours attended with no job allocated`, `${Math.round(l.tech.effHrs).toLocaleString('en-US')} hours clocked but not sold`])}`;
       return el;
     },
 
@@ -378,7 +379,7 @@ window.Dashboard = (function () {
       const rows = l.rows.map((r) => ({ name: r.name, value: r.bayGbp + r.techGbp, r })).filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
       const table = { columns: ['Technician', 'Blocked bay', 'No job', 'Not sold', 'Lost sales'], rows: rows.map((x) => [x.name, Math.round(x.r.blocked) + ' h', Math.round(x.r.noJob) + ' h', Math.round(x.r.eff) + ' h', fmtFull('sales', x.value)]) };
       const { el, body } = card(w, { sub: `Over ${s.range.label.toLowerCase()}. Apprentices are excluded from the efficiency part.`, table });
-      Charts.rankBars(body, { rows, fmt: (v) => fmt('sales', v), limit: 10, metricName: 'Lost labour sales' });
+      Charts.rankBars(body, { rows, fmt: (v) => fmt('sales', v), limit: 10, metricName: 'Lost labor sales' });
       return el;
     },
 
@@ -386,7 +387,7 @@ window.Dashboard = (function () {
       const c = window.Workshop.capacity();
       const el = document.createElement('section');
       el.className = `w s${w.span}`;
-      el.innerHTML = `<header class="w-h"><div><h3>${esc(w.title)}</h3><p>Branch 1 main diary</p></div></header><div class="w-b fw"><div class="fw-n">${c.unallocated}</div><div class="fw-l">unallocated jobs, ${c.unallocatedToday} due today</div><div class="fw-s">${c.absentToday.length} technicians away today</div><button class="btn s" data-a="go-planner">Open planner ${ic('arrow', 'sm')}</button></div>`;
+      el.innerHTML = `<header class="w-h"><div><h3>${esc(w.title)}</h3><p>${esc(L.HOME)} main schedule</p></div></header><div class="w-b fw"><div class="fw-n">${c.unallocated}</div><div class="fw-l">unallocated jobs, ${c.unallocatedToday} due today</div><div class="fw-s">${c.absentToday.length} technicians away today</div><button class="btn s" data-a="go-planner">Open planner ${ic('arrow', 'sm')}</button></div>`;
       return el;
     },
 
@@ -395,7 +396,7 @@ window.Dashboard = (function () {
       const el = document.createElement('section');
       el.className = 'w s12 w-head';
       const avail = c.days.reduce((a, d) => a + d.avail, 0);
-      el.innerHTML = `<div class="spark">${ic('spark', 'sm')}</div><div><div class="head-t">${c.unallocated} jobs (${c.unallocatedHrs.toFixed(1)} hours) are still unallocated, and ${c.unallocatedToday} of them are due today.</div><div class="head-d">${c.absentToday.length} technicians are away today. The diary shows ${Math.round(avail).toLocaleString('en-GB')} technician hours available over the next 14 days. Only the Branch 1 main diary is included.</div></div>`;
+      el.innerHTML = `<div class="spark">${ic('spark', 'sm')}</div><div><div class="head-t">${c.unallocated} jobs (${c.unallocatedHrs.toFixed(1)} hours) are still unallocated, and ${c.unallocatedToday} of them are due today.</div><div class="head-d">${c.absentToday.length} technicians are away today. The schedule shows ${Math.round(avail).toLocaleString('en-US')} technician hours available over the next 14 days. Only the ${esc(L.HOME)} main schedule is included.</div></div>`;
       return el;
     },
 
@@ -421,14 +422,14 @@ window.Dashboard = (function () {
 
   /* ---------- filters and shell ---------- */
   function filterRow(s, spec) {
-    if (spec.forward) return '<span class="df-note">Today forward, from the live diary</span>';
+    if (spec.forward) return '<span class="df-note">Today forward, from the live schedule</span>';
     const presets = Object.values(Intent.PRESETS).map((p) => p());
     const custom = !s.range.key;
     const opts = (custom ? `<option value="custom" selected>${esc(s.range.label)}</option>` : '') + presets.map((p) => `<option value="${p.key}" ${s.range.key === p.key ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
-    const branch = ['<option value="">All branches</option>', ...AS.BRANCHES.map((b, i) => `<option value="${i}" ${s.branch === i ? 'selected' : ''}>${esc(b)}</option>`)].join('');
+    const branch = ['<option value="">All stores</option>', ...AS.BRANCHES.map((b, i) => `<option value="${i}" ${s.branch === i ? 'selected' : ''}>${esc(b)}</option>`)].join('');
     const cmp = `<option value="previous" ${s.compare === 'previous' ? 'selected' : ''}>Previous period</option><option value="year" ${s.compare === 'year' ? 'selected' : ''}>Same period last year</option>`;
     const chips = spec.chips.map((c) => `<span class="df-chip">${esc(c)}</span>`).join('');
-    return `<label class="df"><span>Period</span><select data-df="range">${opts}</select></label><label class="df"><span>Branch</span><select data-df="branch">${branch}</select></label><label class="df"><span>Compare with</span><select data-df="compare">${cmp}</select></label>${chips ? `<span class="df-chips">${chips}<button class="df-clear" data-a="df-clear">Clear</button></span>` : ''}<span class="df-range">${esc(AS.rangeText(s.range))}</span>`;
+    return `<label class="df"><span>Period</span><select data-df="range">${opts}</select></label><label class="df"><span>Store</span><select data-df="branch">${branch}</select></label><label class="df"><span>Compare with</span><select data-df="compare">${cmp}</select></label>${chips ? `<span class="df-chips">${chips}<button class="df-clear" data-a="df-clear">Clear</button></span>` : ''}<span class="df-range">${esc(AS.rangeText(s.range))}</span>`;
   }
 
   function provenance(s, spec) {
@@ -438,7 +439,7 @@ window.Dashboard = (function () {
     spec.widgets.forEach((w) => { if (w.metric) used.add(w.metric); (w.metrics || []).forEach((k) => used.add(k)); });
     const pr = AS.prevRange(s.range, s.compare);
     const defs = [...used].map((k) => `<li><b>${esc(M[k].label)}:</b> ${esc(M[k].def)}${M[k].target != null ? ` Demo target ${esc(fmt(k, M[k].target))}.` : ''}</li>`).join('');
-    return `<footer class="prov">${ic('lock', 'sm')}<span>Built from ${cur.jobs.toLocaleString('en-GB')} job cards, ${esc(AS.rangeText(s.range))}${pr ? `, compared with ${esc(AS.rangeText(pr))}` : ''}. Sample data. Dashboards don't change anything.</span><details><summary>How these are calculated</summary><ul>${defs}</ul></details></footer>`;
+    return `<footer class="prov">${ic('lock', 'sm')}<span>Built from ${cur.jobs.toLocaleString('en-US')} job cards, ${esc(AS.rangeText(s.range))}${pr ? `, compared with ${esc(AS.rangeText(pr))}` : ''}. Sample data. Dashboards don't change anything.</span><details><summary>How these are calculated</summary><ul>${defs}</ul></details></footer>`;
   }
 
   function header(s, spec) {
@@ -490,7 +491,7 @@ window.Dashboard = (function () {
     if (topic === 'overview') out.push('Break this down by technician');
     if (topic === 'why' && s.branch == null) out.push(`Show ${lower(s.focus)} by technician`);
     if (s.compare !== 'year' && AS.prevRange(s.range, 'year')) out.push('Compare with last year');
-    if (!out.length || topic === 'why') out.push('Compare my branches');
+    if (!out.length || topic === 'why') out.push('Compare my stores');
     return out.slice(0, 3);
   }
 

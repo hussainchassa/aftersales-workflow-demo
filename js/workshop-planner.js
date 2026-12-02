@@ -30,12 +30,12 @@ window.Workshop = (function () {
     { name: 'Anisha Sales Person', alert: 1, shift: week({ mon: [8, 19], tue: [8, 19], wed: [8, 19], thu: [8, 19], fri: [8, 19], sat: [8, 17], sun: [8, 17] }) },
     { name: 'Ant Tech', alert: 1, tech: 1, shift: week({ wed: [8, 19] }) },
     { name: 'Ash Meehan Tech', tech: 1, shift: always(NORMAL) },
-    { name: 'Callum Tech Birch', alert: 1, tech: 1, shift: always(NORMAL), abs: [['2026-11-04', 8, '2026-11-04', 17.5, 'Holiday'], ['2026-11-05', 8, '2026-11-05', 17.5, 'Holiday']] },
+    { name: 'Callum Tech Birch', alert: 1, tech: 1, shift: always(NORMAL), abs: [['2026-11-04', 8, '2026-11-04', 17.5, 'Vacation'], ['2026-11-05', 8, '2026-11-05', 17.5, 'Vacation']] },
     { name: 'Ciaran Tech', tech: 1, shift: always(null) },
     { name: 'Daniel Smith', alert: 1, tech: 1, shift: always(NORMAL), abs: [['2026-11-05', 8, '2026-11-05', 17, 'Training'], ['2026-11-06', 8, '2026-11-06', 17.5, 'Training']] },
     { name: 'Esme Apprentice', alert: 1, tech: 1, shift: week({ fri: [8, 16] }) },
-    { name: 'Febin Tech 2', alert: 1, tech: 1, shift: always(NORMAL), abs: [['2026-11-04', 8, '2026-11-04', 17.5, 'Sickness'], ['2026-11-05', 8, '2026-11-05', 17.5, 'Sickness'], ['2026-11-06', 8, '2026-11-06', 12, 'Sickness'], ['2026-11-06', 12, '2026-11-06', 17.75, 'Authorised'], ['2026-11-09', 8, '2026-11-09', 17.5, 'Training']] },
-    { name: 'Febin Tech 1', alert: 1, tech: 1, shift: always(NORMAL), abs: [['2026-11-04', 8, '2026-11-04', 17.5, 'Holiday']] },
+    { name: 'Febin Tech 2', alert: 1, tech: 1, shift: always(NORMAL), abs: [['2026-11-04', 8, '2026-11-04', 17.5, 'Sickness'], ['2026-11-05', 8, '2026-11-05', 17.5, 'Sickness'], ['2026-11-06', 8, '2026-11-06', 12, 'Sickness'], ['2026-11-06', 12, '2026-11-06', 17.75, 'Authorized'], ['2026-11-09', 8, '2026-11-09', 17.5, 'Training']] },
+    { name: 'Febin Tech 1', alert: 1, tech: 1, shift: always(NORMAL), abs: [['2026-11-04', 8, '2026-11-04', 17.5, 'Vacation']] },
     { name: 'Hugin Technician', tech: 1, shift: always(NORMAL) },
     { name: 'idrees sulaiman', alert: 1, tech: 1, shift: always(NORMAL) },
     { name: 'Isobel Weaver', tech: 1, shift: always(NORMAL) },
@@ -51,59 +51,59 @@ window.Workshop = (function () {
   ];
 
   const ALLOCATED = [
-    { bay: 'Ramp 1', res: 'Ana Ceban', from: ['2026-11-05', 8.5], to: ['2026-11-05', 16], l1: 'DEW - BMW - 5 Series Touring - 520d M Sport', l2: 'Load Hours: 7.50', hrs: 7.5, tags: [] },
-    { bay: 'Ramp 2', res: 'Ash Meehan Tech', from: ['2026-11-04', 7], to: ['2026-11-15', 17.5], l1: 'ND01001 - Mercedes-benz - Diesel - WDC156946ND01A0001 - 94177', l2: 'London Borough Of Croydon - Load Hours: 110.20', hrs: 110.2, tags: ['arrived'] },
-    { bay: 'Ramp 3', res: 'Callum Tech Birch', from: ['2026-11-04', 11.8], to: ['2026-11-04', 15.2], l1: 'BN77 JUJ - Jaguar - F-Pace', l2: 'Pinewood - Load Hours: 3.40', hrs: 3.4, ghost: 1, tags: [] },
-    { bay: 'Ramp 6', res: 'Febin Tech 1', from: ['2026-11-04', 12], to: ['2026-11-04', 13.5], l1: 'Acura - MDX', l2: 'Mr B Thomas - Load Hours: 1.50', hrs: 1.5, ghost: 1, tags: ['wyw'] },
+    { bay: 'Bay 1', res: 'Ana Ceban', from: ['2026-11-05', 8.5], to: ['2026-11-05', 16], l1: 'DEW - BMW - 5 Series - 530i M Sport', l2: 'Load Hours: 7.50', hrs: 7.5, tags: [] },
+    { bay: 'Bay 2', res: 'Ash Meehan Tech', from: ['2026-11-04', 7], to: ['2026-11-15', 17.5], l1: 'ND01001 - Mercedes-benz - Sprinter Diesel - W1Y4ECHY0NT010001 - 94177', l2: 'Orange County Fleet - Load Hours: 110.20', hrs: 110.2, tags: ['arrived'] },
+    { bay: 'Bay 3', res: 'Callum Tech Birch', from: ['2026-11-04', 11.8], to: ['2026-11-04', 15.2], l1: 'BNJ U77 - Jaguar - F-Pace', l2: 'Pinewood - Load Hours: 3.40', hrs: 3.4, ghost: 1, tags: [] },
+    { bay: 'Bay 6', res: 'Febin Tech 1', from: ['2026-11-04', 12], to: ['2026-11-04', 13.5], l1: 'Acura - MDX', l2: 'Mr. B. Thomas - Load Hours: 1.50', hrs: 1.5, ghost: 1, tags: ['wyw'] },
     // Not in the screenshot. Thursday bookings that set up the diagnostics matching scenario.
-    { bay: 'Ramp 3', res: 'Isobel Weaver', from: ['2026-11-05', 8], to: ['2026-11-05', 13.5], l1: 'KE70 RWD - Land Rover - Discovery Sport', l2: 'Ms L Grant - Load Hours: 5.50', hrs: 5.5, tags: [] },
-    { bay: 'Ramp 6', res: 'Louis TWilbourne', from: ['2026-11-05', 8], to: ['2026-11-05', 10.5], l1: 'MW19 HKP - Volvo - XC60', l2: 'Mr D Okafor - Load Hours: 2.50', hrs: 2.5, tags: [] },
-    { bay: 'Ramp 7', res: 'Justin Smith', from: ['2026-11-05', 8], to: ['2026-11-05', 9], l1: 'LF20 KMP - Toyota - Yaris', l2: 'Mr S Ahmed - Load Hours: 1.00', hrs: 1, tags: [] },
-    // Not in the screenshot. Friday 8:00 is taken by Mrs Hughes, and every other major
-    // service technician is busy first thing, so Mr Patel's call can show a swap request.
+    { bay: 'Bay 3', res: 'Isobel Weaver', from: ['2026-11-05', 8], to: ['2026-11-05', 13.5], l1: 'KER W70 - Land Rover - Discovery Sport', l2: 'Ms. L. Grant - Load Hours: 5.50', hrs: 5.5, tags: [] },
+    { bay: 'Bay 6', res: 'Louis TWilbourne', from: ['2026-11-05', 8], to: ['2026-11-05', 10.5], l1: 'MWH K19 - Volvo - XC60', l2: 'Mr. D. Okafor - Load Hours: 2.50', hrs: 2.5, tags: [] },
+    { bay: 'Bay 7', res: 'Justin Smith', from: ['2026-11-05', 8], to: ['2026-11-05', 9], l1: 'LFK M20 - Toyota - Corolla', l2: 'Mr. S. Ahmed - Load Hours: 1.00', hrs: 1, tags: [] },
+    // Not in the screenshot. Friday 8:00 is taken by Ms. Hughes, and every other major
+    // service technician is busy first thing, so Mr. Patel's call can show a swap request.
     // Cards with a phone number are customers the AI agent can call.
-    { bay: 'Ramp 1', res: 'John TECH Celeste', from: ['2026-11-06', 8], to: ['2026-11-06', 9.5], l1: 'GY21 NBF - Skoda - Octavia', l2: 'MOT and minor service - Mrs P Hughes - Load Hours: 1.50', hrs: 1.5, tags: [], customer: 'Mrs P Hughes', title: 'Mrs Hughes', phone: '07700 900456', job: 'MOT and minor service' },
-    { bay: 'Ramp 3', res: 'Ana Ceban', from: ['2026-11-06', 8], to: ['2026-11-06', 10.5], l1: 'PK19 TRZ - Ford - Fiesta', l2: 'Mr A Collins - Load Hours: 2.50', hrs: 2.5, tags: [] },
-    { bay: 'Ramp 6', res: 'Hugin Technician', from: ['2026-11-06', 8], to: ['2026-11-06', 10.5], l1: 'YD70 HHA - Kia - Sportage', l2: 'Ms R Doyle - Load Hours: 2.50', hrs: 2.5, tags: [] },
-    { bay: 'Ramp 7', res: 'Megan Livermore', from: ['2026-11-06', 8], to: ['2026-11-06', 10.5], l1: 'NX68 BEW - Nissan - Qashqai', l2: 'Mr T Hale - Load Hours: 2.50', hrs: 2.5, tags: [] },
-    { bay: 'Ramp 5', res: 'Megan Megan Tech', from: ['2026-11-06', 8], to: ['2026-11-06', 10], l1: 'LB21 OPC - Mazda - CX-5', l2: 'Mrs J Ward - Load Hours: 2.00', hrs: 2, tags: [] },
-    // Not in the screenshot. Mrs Shaw's car, in today: its technician found her front brakes worn.
-    { bay: 'Ramp 3', res: 'Ana Ceban', from: ['2026-11-04', 8], to: ['2026-11-04', 11], l1: 'FD70 KLR - Volvo - XC40', l2: 'Minor service - Mrs K Shaw - Load Hours: 3.00', hrs: 3, tags: ['arrived'], customer: 'Mrs K Shaw', title: 'Mrs Shaw', phone: '07700 900789', job: 'Minor service', ro: 71512 },
+    { bay: 'Bay 1', res: 'John TECH Celeste', from: ['2026-11-06', 8], to: ['2026-11-06', 9.5], l1: 'GYN B21 - Honda - CR-V', l2: 'Oil change and tire rotation - Ms. P. Hughes - Load Hours: 1.50', hrs: 1.5, tags: [], customer: 'Ms. P. Hughes', title: 'Ms. Hughes', phone: '(407) 555-0145', job: 'Oil change and tire rotation' },
+    { bay: 'Bay 3', res: 'Ana Ceban', from: ['2026-11-06', 8], to: ['2026-11-06', 10.5], l1: 'PKT R19 - Ford - Edge', l2: 'Mr. A. Collins - Load Hours: 2.50', hrs: 2.5, tags: [] },
+    { bay: 'Bay 6', res: 'Hugin Technician', from: ['2026-11-06', 8], to: ['2026-11-06', 10.5], l1: 'YDH H70 - Kia - Sportage', l2: 'Ms. R. Doyle - Load Hours: 2.50', hrs: 2.5, tags: [] },
+    { bay: 'Bay 7', res: 'Megan Livermore', from: ['2026-11-06', 8], to: ['2026-11-06', 10.5], l1: 'NXB E68 - Nissan - Rogue', l2: 'Mr. T. Hale - Load Hours: 2.50', hrs: 2.5, tags: [] },
+    { bay: 'Bay 5', res: 'Megan Megan Tech', from: ['2026-11-06', 8], to: ['2026-11-06', 10], l1: 'LBO P21 - Mazda - CX-5', l2: 'Ms. J. Ward - Load Hours: 2.00', hrs: 2, tags: [] },
+    // Not in the screenshot. Ms. Shaw's car, in today: its technician found her front brakes worn.
+    { bay: 'Bay 3', res: 'Ana Ceban', from: ['2026-11-04', 8], to: ['2026-11-04', 11], l1: 'FDK L70 - Volvo - XC40', l2: 'Minor service - Ms. K. Shaw - Load Hours: 3.00', hrs: 3, tags: ['arrived'], customer: 'Ms. K. Shaw', title: 'Ms. Shaw', phone: '(407) 555-0178', job: 'Minor service', ro: 71512 },
   ];
 
   const j = (date, l1, l2, hrs, tags) => ({ date, l1, l2, hrs, tags: tags || [] });
   const UNALLOCATED = [
-    j('2026-11-04', 'LK21 ABX - BMW - 3 Series', 'Major service', 2.5, ['arrived']),
-    j('2026-11-04', 'YF70 KTO - Audi - A4 Avant', 'MOT and minor service', 1.8),
-    j('2026-11-04', 'GN19 HVD - Ford - Transit Custom', 'Brake pads and discs', 2.2),
-    j('2026-11-04', 'MA68 ZPL - Volkswagen - Golf', 'Clutch replacement', 5.5),
-    j('2026-11-04', 'BD22 LWE - Mercedes-benz - C Class', 'Warranty: infotainment fault', 1.6),
-    j('2026-11-04', 'SC20 UYT - Jaguar - E-Pace', 'Diagnostics', 1.2),
-    j('2026-11-04', 'WR69 NMC - BMW - X3', 'Timing chain inspection', 3.0),
-    j('2026-11-04', 'DE71 PFA - Audi - Q5', 'Air conditioning service', 1.0),
-    j('2026-11-04', 'PX18 RGK - Ford - Focus', 'Pre-sale preparation', 2.0, ['internal']),
-    j('2026-11-05', 'KY72 BLN - Volkswagen - Tiguan', 'Major service', 2.8),
-    j('2026-11-06', 'HF21 WJS - BMW - 1 Series', 'Tyres x 4 and alignment', 1.5),
-    j('2026-11-07', 'EO19 TVM - Mercedes-benz - A Class', 'Minor service', 1.4),
-    j('2026-11-07', 'LN70 CXR - Ford - Puma', 'MOT', 0.8),
-    j('2026-11-07', 'VK22 GHT - Audi - A3', 'Front suspension', 3.2),
-    j('2026-11-08', 'RJ20 ZOB - Jaguar - XF', 'Major service', 2.6, ['arrived']),
-    j('2026-11-08', 'NU68 DSE - Volkswagen - Polo', 'MOT and minor service', 1.8),
-    j('2026-11-09', 'SB71 PLK - BMW - 5 Series', 'Coolant leak investigation', 2.4),
-    j('2026-11-10', 'CT22 MVA - Mercedes-benz - GLC', 'Warranty: tailgate motor', 1.9),
-    j('2026-11-13', 'FG69 YRU - Ford - Kuga', 'Timing belt', 4.5),
-    j('2026-11-16', 'OE21 NHC - Audi - A6', 'Major service', 2.7),
+    j('2026-11-04', 'LKA X21 - BMW - 3 Series', 'Major service', 2.5, ['arrived']),
+    j('2026-11-04', 'QFT K70 - Audi - Q5', 'Oil change and tire rotation', 1.8),
+    j('2026-11-04', 'GNH D19 - Ford - F-250', 'Brake pads and rotors', 2.2),
+    j('2026-11-04', 'MAZ P68 - Volkswagen - Jetta', 'Clutch replacement', 5.5),
+    j('2026-11-04', 'BDL W22 - Mercedes-benz - C Class', 'Warranty: infotainment fault', 1.6),
+    j('2026-11-04', 'LKW T47 - Jaguar - E-Pace', 'Diagnostics', 1.2),
+    j('2026-11-04', 'WRN M69 - BMW - X3', 'Timing chain inspection', 3.0),
+    j('2026-11-04', 'DEP F71 - Audi - Q5', 'Air conditioning service', 1.0),
+    j('2026-11-04', 'PXR G18 - Ford - Fusion', 'Pre-sale preparation', 2.0, ['internal']),
+    j('2026-11-05', 'KYB L72 - Volkswagen - Tiguan', 'Major service', 2.8),
+    j('2026-11-06', 'HFW J21 - BMW - 2 Series', 'Tires x 4 and alignment', 1.5),
+    j('2026-11-07', 'EOT V19 - Mercedes-benz - A Class', 'Minor service', 1.4),
+    j('2026-11-07', 'LNC X70 - Ford - Bronco Sport', 'Express oil change', 0.8),
+    j('2026-11-07', 'VKG H22 - Audi - A3', 'Front suspension', 3.2),
+    j('2026-11-08', 'RJZ O20 - Jaguar - XF', 'Major service', 2.6, ['arrived']),
+    j('2026-11-08', 'NUD S68 - Volkswagen - Jetta', 'Oil change and tire rotation', 1.8),
+    j('2026-11-09', 'SBP L71 - BMW - 5 Series', 'Coolant leak investigation', 2.4),
+    j('2026-11-10', 'CTM V22 - Mercedes-benz - GLC', 'Warranty: tailgate motor', 1.9),
+    j('2026-11-13', 'FGY R69 - Ford - Escape', 'Timing belt', 4.5),
+    j('2026-11-16', 'OEN H21 - Audi - A6', 'Major service', 2.7),
   ];
 
   ALLOCATED.forEach((c, i) => { c.id = `c${i + 1}`; });
   UNALLOCATED.forEach((x, i) => { x.id = `j${i + 1}`; });
 
-  const BAYS = ['Ramp 1', 'Ramp 2', 'Ramp 3', 'Ramp 4', 'Ramp 5', 'Ramp 6', 'Ramp 7', 'MOT lane', 'Tyre bay', 'Long-stay bay'];
+  const BAYS = ['Bay 1', 'Bay 2', 'Bay 3', 'Bay 4', 'Bay 5', 'Bay 6', 'Bay 7', 'Express lane', 'Tire bay', 'Long-stay bay'];
 
-  // Vehicles parked on a ramp with no technician working on them. Invented sample data.
+  // Vehicles parked in a bay with no technician working on them. Invented sample data.
   const HOLDS = [
-    { id: 'h1', bay: 'Ramp 4', vehicle: 'WR66 TKB - Audi - A4', reason: 'Waiting for parts', from: ['2026-11-04', 8], to: ['2026-11-06', 17.5] },
-    { id: 'h2', bay: 'Ramp 5', vehicle: 'KP19 VOD - Ford - Ranger', reason: 'Waiting for customer authorisation', from: ['2026-11-04', 8], to: ['2026-11-05', 17.5] },
+    { id: 'h1', bay: 'Bay 4', vehicle: 'WRT K66 - Audi - A4', reason: 'Waiting for parts', from: ['2026-11-04', 8], to: ['2026-11-06', 17.5] },
+    { id: 'h2', bay: 'Bay 5', vehicle: 'KPV O19 - Ford - Ranger', reason: 'Waiting for customer authorization', from: ['2026-11-04', 8], to: ['2026-11-05', 17.5] },
   ];
 
   const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -156,7 +156,7 @@ window.Workshop = (function () {
     return Math.max(0, Math.min(days * HOURS_PER_DAY * h, px));
   }
 
-  /** Applies plan changes to a copy or to the live diary. */
+  /** Applies plan changes to a copy or to the live schedule. */
   function applyChanges(target, changes, mark) {
     changes.forEach((c) => {
       if (c.kind === 'hold') {
@@ -204,8 +204,8 @@ window.Workshop = (function () {
     const hidden = (state.filters.size && !jobMatches(c)) || (state.query && !jobMatches(c));
     const sub = state.view === 'bay' ? `${c.res} - ${c.l2}` : c.bay ? `${c.bay} - ${c.l2}` : c.l2;
     const cls = [c.ghost ? 'ghost' : '', hidden ? 'dim' : '', c.ai ? 'ai' : '', c.prop ? 'prop' : '', c.moving ? 'moving' : ''].join(' ');
-    const offer = c.offer ? ` · Offer prepared, £${c.offer.amount.toLocaleString('en-GB')}` : '';
-    return `<div class="pl-card ${cls}" style="left:${left}px;width:${width}px" title="${esc(c.l1 + ' · ' + sub + offer)}"><div>${c.moving ? '<b class="pl-moving">Would move</b> ' : ''}${c.offer ? '<b class="pl-offer">£ Offer prepared</b> ' : ''}${esc(c.l1)}</div><div><small>${esc(sub)}</small></div></div>`;
+    const offer = c.offer ? ` · Offer prepared, ${window.L.money(c.offer.amount)}` : '';
+    return `<div class="pl-card ${cls}" style="left:${left}px;width:${width}px" title="${esc(c.l1 + ' · ' + sub + offer)}"><div>${c.moving ? '<b class="pl-moving">Would move</b> ' : ''}${c.offer ? '<b class="pl-offer">$ Offer prepared</b> ' : ''}${esc(c.l1)}</div><div><small>${esc(sub)}</small></div></div>`;
   }
 
   function renderBayRows(start, days, h) {
@@ -223,7 +223,7 @@ window.Workshop = (function () {
   }
 
   function renderGrid(start, days, h) {
-    const hours = Array.from({ length: HOURS_PER_DAY }, (_, i) => `<span>${FIRST_HOUR + i}</span>`).join('');
+    const hours = Array.from({ length: HOURS_PER_DAY }, (_, i) => `<span>${window.L.hourLabel(FIRST_HOUR + i)}</span>`).join('');
     const dayHeads = Array.from({ length: days }, (_, i) => {
       const title = window.AS.dateOf(start + i).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
       return `<div class="pl-dayh"><div class="pl-dayt">${esc(title)}</div><div class="pl-hours">${hours}</div></div>`;
@@ -259,11 +259,23 @@ window.Workshop = (function () {
     const days = [...byDay.entries()].map(([date, jobs]) => {
       const open = state.open.has(date);
       const list = open ? jobs.map((x) => `<div class="pl-job"><b>${esc(x.l1)}</b>${esc(x.l2)} · ${x.hrs.toFixed(2)} h</div>`).join('') : '';
-      return `<button class="pl-day" data-a="pl-day" data-v="${date}" aria-expanded="${open}"><svg class="i"><use href="#i-right"/></svg>${date}<b>${jobs.length}</b></button>${list}`;
+      return `<button class="pl-day" data-a="pl-day" data-v="${date}" aria-expanded="${open}"><svg class="i"><use href="#i-right"/></svg>${window.L.dateMedium(date)}<b>${jobs.length}</b></button>${list}`;
     }).join('') || `<div class="pl-f" style="display:block;cursor:default">${shown().jobs.length ? 'No matching jobs' : 'All jobs allocated'}</div>`;
     return `<div class="pl-section"><div class="pl-h">Filter</div>${filters}</div>
       <div class="pl-section"><div class="pl-h">Unallocated</div><input class="pl-search" id="pl-search" placeholder="Search" aria-label="Search unallocated jobs" value="${esc(state.query)}" autocomplete="off">${days}</div>
       <div class="pl-section"><div class="pl-h"><span>Allocated Statuses</span><span>${shown().cards.length}</span></div><label class="pl-f"><input class="check" type="checkbox" data-pf="ns" ${state.notStarted ? 'checked' : ''}><span>Not Started</span><b class="pl-chip">${shown().cards.length}</b></label></div>`;
+  }
+
+  // A date box that reads "Nov 4, 2026" whatever the browser's language. A native
+  // date input sits hidden underneath it, so clicking opens the browser's own picker
+  // and the input still holds the ISO value that search() reads.
+  const dateBox = (id, label, iso) => `<span class="pl-date"><button type="button" class="pl-date-btn" data-a="pl-date" data-v="${id}" aria-label="${label}: ${window.L.dateMedium(iso)}"><span>${window.L.dateMedium(iso)}</span><svg class="i sm"><use href="#i-calendar"/></svg></button><input type="date" id="${id}" class="pl-date-input" tabindex="-1" aria-hidden="true" value="${iso}"></span>`;
+
+  /** Opens the browser's date picker for a toolbar date box. */
+  function pickDate(mount, id) {
+    const input = mount.querySelector(`#${id}`);
+    if (!input) return;
+    try { input.showPicker(); } catch (e) { input.focus(); input.click(); }
   }
 
   function render(mount, runProgress) {
@@ -274,11 +286,11 @@ window.Workshop = (function () {
       : state.preview ? `<div class="pl-banner"><svg class="i sm"><use href="#i-sparks"/></svg><span><b>Preview.</b> ${state.preview.count} change${state.preview.count === 1 ? '' : 's'} shown with dashed outlines. Nothing is saved yet.</span><span class="sp"></span><button class="btn s" data-a="plan-back">Back</button><button class="btn s p" data-a="plan-apply">Apply ${state.preview.count} change${state.preview.count === 1 ? '' : 's'}</button></div>` : '';
     mount.innerHTML = `<div class="planner">${banner}
       <div class="pl-toolbar">
-        <input type="date" id="pl-from" aria-label="From date" value="${state.from}">
-        <input type="date" id="pl-to" aria-label="To date" value="${state.to}">
+        ${dateBox('pl-from', 'From date', state.from)}
+        ${dateBox('pl-to', 'To date', state.to)}
         <button class="pl-go" data-a="pl-search" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
         <label class="pl-check"><input class="check" type="checkbox" data-a="inert">Operations</label>
-        <div class="pl-seg" role="group" aria-label="Diary rows"><button data-a="pl-view" data-v="tech" aria-pressed="${state.view === 'tech'}">Technicians</button><button data-a="pl-view" data-v="bay" aria-pressed="${state.view === 'bay'}">Workbays</button></div>
+        <div class="pl-seg" role="group" aria-label="Schedule rows"><button data-a="pl-view" data-v="tech" aria-pressed="${state.view === 'tech'}">Technicians</button><button data-a="pl-view" data-v="bay" aria-pressed="${state.view === 'bay'}">Bays</button></div>
         <label class="pl-scale"><span>25</span><input type="range" id="pl-scale" min="25" max="400" value="${state.scale}" aria-label="Timeline scale"><span>400</span></label>
         <div class="pl-progress${runProgress ? ' run' : ''}"></div>
       </div>
@@ -316,6 +328,14 @@ window.Workshop = (function () {
   }
 
   function wire(mount) {
+    // Keep each date box's label in step with the date picked in its hidden input.
+    mount.querySelector('.pl-toolbar').addEventListener('change', (e) => {
+      if (!e.target.classList.contains('pl-date-input') || !e.target.value) return;
+      const btn = e.target.previousElementSibling;
+      const label = window.L.dateMedium(e.target.value);
+      btn.querySelector('span').textContent = label;
+      btn.setAttribute('aria-label', `${btn.getAttribute('aria-label').split(':')[0]}: ${label}`);
+    });
     const scale = mount.querySelector('#pl-scale');
     scale.addEventListener('input', () => {
       const g = mount.querySelector('#pl-grid');
@@ -361,7 +381,7 @@ window.Workshop = (function () {
     mount.querySelector('#pl-panel').innerHTML = renderPanel();
   }
 
-  /** Forward view of the diary, used by the copilot's capacity dashboard. */
+  /** Forward view of the schedule, used by the copilot's capacity dashboard. */
   function capacity() {
     const start = n(TODAY);
     const days = [];
@@ -412,7 +432,7 @@ window.Workshop = (function () {
 
   function clearPreview() { state.preview = null; }
 
-  // Parts and repair orders are saved with the diary, so one undo reverses a booking with its parts and repair order lines.
+  // Parts and repair orders are saved with the schedule, so one undo reverses a booking with its parts and repair order lines.
   const sideState = () => ({ parts: window.Parts ? window.Parts.snapshot() : null, ros: window.RepairOrders ? window.RepairOrders.snapshot() : null });
   function restoreSide(s) {
     if (s.parts && window.Parts) window.Parts.restore(s.parts);
@@ -439,7 +459,7 @@ window.Workshop = (function () {
     return true;
   }
 
-  /** A copy of the diary for the optimiser to plan against. */
+  /** A copy of the schedule for the optimiser to plan against. */
   function snapshot() {
     return {
       today: TODAY, nowHour: NOW_HOUR, bays: BAYS.slice(), cards: clone(live.cards), jobs: clone(live.jobs), holds: clone(live.holds),
@@ -447,7 +467,7 @@ window.Workshop = (function () {
     };
   }
 
-  /** Everything a demo restart needs to put back: the diary, its undo history and the parts. */
+  /** Everything a demo restart needs to put back: the schedule, its undo history and the parts. */
   function saveState() {
     return clone(Object.assign({ cards: live.cards, jobs: live.jobs, holds: live.holds, history }, sideState()));
   }
@@ -461,5 +481,5 @@ window.Workshop = (function () {
     state.preview = null;
   }
 
-  return { render, search, toggleDay, capacity, setView, preview, clearPreview, apply, undo, snapshot, saveState, restoreState, canUndo: () => history.length > 0 };
+  return { render, search, pickDate, toggleDay, capacity, setView, preview, clearPreview, apply, undo, snapshot, saveState, restoreState, canUndo: () => history.length > 0 };
 })();

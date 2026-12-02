@@ -1,8 +1,8 @@
 /*
- * Parts stock for the three branches, invented sample data. Answers one question
- * for the upsell: can this part be in Branch 1 by the end of the working day
+ * Parts stock for the three stores, invented sample data. Answers one question
+ * for the upsell: can this part be in Orlando by the end of the working day
  * before the appointment? Sources are tried in order: the shelf, a transfer from
- * another branch, then the supplier.
+ * another store, then the supplier.
  *
  * Holds, transfers and orders made in the demo change what's available until the
  * page reloads. Workshop.apply() and undo() save and restore this state with the
@@ -13,33 +13,33 @@ window.Parts = (function () {
 
   const AS = window.AS;
   const BRANCHES = AS.BRANCHES;
-  const HOME = 0; // Branch 1, the only diary in the demo.
+  const HOME = 0; // Orlando, the only schedule in the demo.
   const TRANSFER_DAYS = 1;
 
-  // id: [name, price excluding VAT, supplier lead time in working days]
+  // id: [name, price before tax, supplier lead time in working days]
   const PARTS = {
-    'FLUID-DOT4': ['Brake fluid, 1 litre', 12, 1],
-    'PAD-F': ['Front brake pads', 68, 1],
-    'DISC-R': ['Rear brake discs, pair', 140, 3],
-    'BATT-70': ['Battery, 70 Ah', 145, 2],
-    'WIPER-SET': ['Wiper blades, pair', 22, 1],
-    'COOLANT-5L': ['Coolant, 5 litres', 28, 1],
-    'TYRE-235-55R19': ['Tyre, 235/55 R19', 135, 4],
-    'FILTER-CABIN': ['Cabin filter', 24, 1],
-    'FILTER-AIR': ['Air filter', 30, 1],
-    'OIL-5L': ['Engine oil, 5 litres', 38, 1],
-    'FILTER-OIL': ['Oil filter', 14, 1],
-    // For Mrs Shaw's XC40: no branch has them, so they're always ordered. One day from the supplier.
-    'PAD-F-XC40': ['Front brake pads (XC40)', 74, 1],
-    'DISC-F-XC40': ['Front brake discs, pair (XC40)', 158, 1],
+    'FLUID-DOT4': ['Brake fluid, 32 oz', 16, 1],
+    'PAD-F': ['Front brake pads', 89, 1],
+    'ROTOR-R': ['Rear brake rotors, pair', 189, 3],
+    'BATT-48': ['Battery, group 48', 189, 2],
+    'WIPER-SET': ['Wiper blades, pair', 32, 1],
+    'COOLANT-1GAL': ['Coolant, 1 gal', 36, 1],
+    'TIRE-235-55R19': ['Tire, 235/55R19', 189, 4],
+    'FILTER-CABIN': ['Cabin filter', 35, 1],
+    'FILTER-AIR': ['Air filter', 42, 1],
+    'OIL-5QT': ['Engine oil, 5 qt', 45, 1],
+    'FILTER-OIL': ['Oil filter', 16, 1],
+    // For Ms. Shaw's XC40: no store has them, so they're always ordered. One day from the supplier.
+    'PAD-F-XC40': ['Front brake pads (XC40)', 98, 1],
+    'ROTOR-F-XC40': ['Front brake rotors, pair (XC40)', 215, 1],
   };
 
-  // Stock on the shelf, by branch. Shaped for the demo scenarios: the battery is only
-  // at Branch 2, nobody has coolant or the 19-inch tyres, and Branch 1 has one set of
-  // rear discs, so the second car to want them can't have them in time.
+  // Stock on the shelf, by store. Shaped for the demo scenarios: the battery is only
+  // at Winter Park, nobody has coolant or the 19-inch tires, and Orlando has one set of
+  // rear rotors, so the second car to want them can't have them in time.
   const START = [
-    { 'FLUID-DOT4': 6, 'PAD-F': 3, 'DISC-R': 1, 'WIPER-SET': 4, 'FILTER-CABIN': 5, 'FILTER-AIR': 4, 'OIL-5L': 8, 'FILTER-OIL': 8 },
-    { 'FLUID-DOT4': 4, 'PAD-F': 2, 'BATT-70': 1, 'WIPER-SET': 2, 'FILTER-CABIN': 2 },
+    { 'FLUID-DOT4': 6, 'PAD-F': 3, 'ROTOR-R': 1, 'WIPER-SET': 4, 'FILTER-CABIN': 5, 'FILTER-AIR': 4, 'OIL-5QT': 8, 'FILTER-OIL': 8 },
+    { 'FLUID-DOT4': 4, 'PAD-F': 2, 'BATT-48': 1, 'WIPER-SET': 2, 'FILTER-CABIN': 2 },
     { 'FLUID-DOT4': 3, 'PAD-F': 1, 'WIPER-SET': 3, 'FILTER-AIR': 2 },
   ];
 
@@ -66,7 +66,7 @@ window.Parts = (function () {
   const at = (branch, part) => state.stock[branch][part] || 0;
 
   /**
-   * How a quantity of a part can be in Branch 1 for an appointment on `date`.
+   * How a quantity of a part can be in Orlando for an appointment on `date`.
    * Returns { source: 'shelf' | 'transfer' | 'order', from, arrives } or
    * { source: null, earliest } with the first appointment day it could make.
    */
@@ -120,8 +120,8 @@ window.Parts = (function () {
   function describe(c) {
     const n = PARTS[c.part][0];
     const name = `${c.qty} × ${n[0].toLowerCase()}${n.slice(1)}`;
-    const day = AS.dateOf(AS.toN(c.arrives || '2026-11-04')).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
-    if (c.kind === 'hold') return `Hold ${name} from Branch 1 stock`;
+    const day = window.L.weekdayShort(c.arrives || '2026-11-04');
+    if (c.kind === 'hold') return `Hold ${name} from Orlando stock`;
     if (c.kind === 'transfer') return `Request ${name} from ${c.from}, arriving ${day}`;
     return `Order ${name} from the supplier, arriving ${day}`;
   }
