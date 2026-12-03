@@ -111,6 +111,72 @@ describe('MCP replies', () => {
   });
 });
 
+describe("the agents' tools", () => {
+  const list = async (name) => (await (await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, undefined, `/mcp/${name}`)).json()).result.tools;
+  const call = async (name, tool, args = {}) => (await (await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: args } }, undefined, `/mcp/${name}`)).json()).result;
+
+  test('each endpoint lists only its own tools', async () => {
+    assert.deepEqual((await list('inbound')).map((t) => t.name), ['find_customer', 'add_customer', 'start_booking', 'find_slot', 'confirm_booking']);
+    assert.deepEqual((await list('swap')).map((t) => t.name), ['get_swap_options', 'answer_swap']);
+    assert.deepEqual((await list('approval')).map((t) => t.name), ['get_finding', 'find_return_slot', 'answer_finding']);
+  });
+
+  // The description is all the model reads, so each says when to call the tool, and each input what it looks like.
+  test('every tool says when to call it, and every input what it is', async () => {
+    const vague = [];
+    for (const name of ['inbound', 'swap', 'approval']) {
+      for (const t of await list(name)) {
+        if (t.description.length < 60) vague.push(t.name);
+        for (const [input, schema] of Object.entries(t.inputSchema.properties || {})) if (!schema.description) vague.push(`${t.name}.${input}`);
+      }
+    }
+    assert.deepEqual(vague, []);
+  });
+
+  test("a call goes to the tab, with the conversation, and the tab's answer comes back as text", async () => {
+    const ws = await connectTab();
+    ws.answer = (msg) => ws.send(JSON.stringify({ type: 'reply', id: msg.id, result: { found: true, name: 'Mr. A. Example' } }));
+    const r = await call('inbound', 'find_customer');
+    assert.deepEqual(JSON.parse(r.content[0].text), { found: true, name: 'Mr. A. Example' });
+    assert.equal(r.isError, undefined);
+    const sent = ws.messages.filter((m) => m.type === 'request').pop();
+    assert.deepEqual(sent.params, { conversationId: null, name: 'find_customer', args: {} });
+
+    board.calls.swap = 'conv-7';
+    await call('swap', 'answer_swap', { option: 2 });
+    assert.deepEqual(ws.messages.filter((m) => m.type === 'request').pop().params, { conversationId: 'conv-7', name: 'answer_swap', args: { option: 2 } });
+    board.calls.swap = null;
+    ws.close();
+    await closed(ws);
+  });
+
+  test("the tab's refusal reaches the agent word for word", async () => {
+    const ws = await connectTab();
+    ws.answer = (msg) => ws.send(JSON.stringify({ type: 'reply', id: msg.id, error: { message: 'Call find_customer first.' } }));
+    const r = await call('inbound', 'find_slot', { accepted_extras: [] });
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, 'Call find_customer first.');
+    ws.close();
+    await closed(ws);
+  });
+
+  test('with no tab, the agent is told to apologize and end the call', async () => {
+    const r = await call('approval', 'get_finding');
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /call them back/);
+  });
+
+  test("the caller's details never reach the log", async () => {
+    const ws = await connectTab();
+    ws.answer = (msg) => ws.send(JSON.stringify({ type: 'reply', id: msg.id, result: { added: true } }));
+    await call('inbound', 'add_customer', { name: 'Jordan Lee', plate: 'NEW 123', make: 'Honda', model: 'Civic' });
+    assert.ok(logged.lines.some((l) => l.includes('tools/call add_customer')));
+    assert.ok(!logged.lines.some((l) => /Jordan|NEW 123/.test(l)));
+    ws.close();
+    await closed(ws);
+  });
+});
+
 describe('the tab relay', () => {
   test('with no tab, a request fails straight away', async () => {
     const t0 = Date.now();

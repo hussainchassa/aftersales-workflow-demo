@@ -129,7 +129,7 @@ export async function pointAt(api, remote, base, { log = () => {} } = {}) {
 /**
  * Asks ElevenLabs for each server's tools, which makes it call us through the tunnel.
  * A new tunnel address can take a few seconds to resolve, so it tries a few times.
- * Resolves with { inbound: ['get_demo_date'], ... }.
+ * Resolves with each endpoint's tool names: { inbound: ['find_customer', ...], ... }.
  */
 export async function checkReach(api, remote, { tries = 6, delayMs = 5000, log = () => {} } = {}) {
   const reached = {};

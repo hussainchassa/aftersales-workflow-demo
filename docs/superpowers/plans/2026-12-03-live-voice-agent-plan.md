@@ -170,6 +170,18 @@ This step proves the riskiest assumption before anything is built on it: that El
   - the Inspector lists each endpoint's tools
   - `start_booking` called from the Inspector fills in the form in the open tab
   - `npm test` covers the tool lists
+- **Done 2026-12-03.**
+  - **`npm test`: 44 of 44.** Each endpoint lists only its own tools, and every tool and input has a description. A relay passes the conversation id and returns the tab's answer. A refusal comes back word for word as an MCP tool error. With no tab, the agent is told to offer a callback. The caller's name and plate never reach the log.
+  - **From the Inspector,** `tools/list` shows each endpoint's tools. `find_customer`, then `start_booking` with "major service", "Thursday the 12th" and "first thing", fills in a booking for Thu, Nov 12, 8 AM in the open tab. "Bodywork" comes back with the tab's "offer to have the service team call back".
+  - **The tools' text is in `switchboard/lib/tools.js`.** Chad handed the Learn by Doing back, so I wrote `start_booking`'s. It tells the agent to:
+    - ask for a missing day before calling
+    - read the day back
+    - map what the caller says to the five jobs
+    - treat "early" as "first thing"
+  - **`job_type` is a string, not an enum,** so a job we don't do reaches the tab and its callback refusal, instead of the SDK's bare "Invalid arguments".
+  - **The agent passes days as the caller said them,** not as dates it works out: the demo's calendar is November 2026, and the model's isn't. Trying this found that `whichDay` read "Thursday, November 12" as the next Thursday, a week early. That's how `get_finding` says return days, so it now reads days of the month first. 80 of 80 pass on the scenarios page.
+  - **The live tab has to stay in front.** With the Browser pane hidden, the browser slowed the tab's timers and `start_booking` took over 10 seconds. The agent was told to offer a callback, and the tab still filled in the booking. On the day, a timeout during `confirm_booking` would book the car while the agent apologizes. This goes on step 10's checklist.
+  - **For step 7:** `createSwitchboard()` returns `calls`, where `/call-start` records each agent's conversation id. While it's null, the tab uses the call on screen, which is how the Inspector works with no phone.
 
 ## 7. Incoming calls, end to end
 

@@ -1,10 +1,10 @@
 /*
  * The switchboard: sits between ElevenLabs and the prototype tab.
  *
- *   /mcp/inbound   the MCP endpoints, one per agent. For now each has only
- *   /mcp/swap      get_demo_date, which is enough to check ElevenLabs can reach them;
- *   /mcp/approval  step 6 gives each its own tools.
- *   /mcp/test      the tunnel test's endpoint, also only get_demo_date
+ *   /mcp/inbound   the MCP endpoints, one per agent, each with only its own tools
+ *   /mcp/swap      (lib/tools.js). Every tool call is relayed to the tab, which runs it
+ *   /mcp/approval  on the call on screen and answers with what the agent should hear.
+ *   /mcp/test      the tunnel test's endpoint, with only get_demo_date
  *   /tab           the prototype tab's live connection (a WebSocket, needs the tab key)
  *   everything     the prototype's own files (an allowlist: the page, its CSS and JS,
  *   else           and the test page)
@@ -22,15 +22,28 @@ import { log as consoleLog } from './lib/log.js';
 import { mcpEndpoint, registerTestTools } from './lib/mcp.js';
 import { serveStatic } from './lib/static.js';
 import { TabLink } from './lib/tab.js';
+import { registerRelayTools } from './lib/tools.js';
 
-export function createSwitchboard(config, { log = consoleLog, tabTimeoutMs } = {}) {
+// The slowest tool fills in the booking form, about 3 seconds. Past this, the agent apologizes.
+const TOOL_TIMEOUT_MS = 10000;
+
+export function createSwitchboard(config, { log = consoleLog, tabTimeoutMs, toolTimeoutMs = TOOL_TIMEOUT_MS } = {}) {
   const tab = new TabLink({ key: config.tabKey, people: config.people, timeoutMs: tabTimeoutMs, log });
-  const endpoint = (name) => mcpEndpoint({ name, secret: config.mcpSecret, register: registerTestTools, log });
+
+  // The conversation each agent is on, so a late tool call from a call that's over can't
+  // change the next one. ElevenLabs doesn't say which conversation a tool call is from, so
+  // step 7 records it when the call starts. With none (the MCP Inspector, say), the tab
+  // uses the call on screen.
+  const calls = { inbound: null, swap: null, approval: null };
+  const relay = (name) => (tool, args) => tab.request('tool', { conversationId: calls[name], name: tool, args }, { timeoutMs: toolTimeoutMs });
+
+  const endpoint = (name, register) => mcpEndpoint({ name, secret: config.mcpSecret, register, log });
+  const agent = (name) => endpoint(name, (server) => registerRelayTools(server, name, relay(name), log));
   const endpoints = {
-    '/mcp/test': endpoint('test'),
-    '/mcp/inbound': endpoint('inbound'),
-    '/mcp/swap': endpoint('swap'),
-    '/mcp/approval': endpoint('approval'),
+    '/mcp/test': endpoint('test', registerTestTools),
+    '/mcp/inbound': agent('inbound'),
+    '/mcp/swap': agent('swap'),
+    '/mcp/approval': agent('approval'),
   };
 
   const server = http.createServer((req, res) => {
@@ -49,6 +62,7 @@ export function createSwitchboard(config, { log = consoleLog, tabTimeoutMs } = {
   return {
     server,
     tab,
+    calls,
     /** Starts listening. Resolves with the port, which tests pass as 0 to get a spare one. */
     listen(port = config.port, host = config.host) {
       return new Promise((resolve, reject) => {

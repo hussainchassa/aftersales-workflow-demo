@@ -749,6 +749,18 @@ const LIVE_TOOLS = [
     return { ok, got: `${slot.technician} ${slot.day} at ${slot.time}; ${yes.approved ? 'approved' : `NOT APPROVED ${yes.error || yes.next}`}; card ${card ? card.from.join(' ') : 'missing'}; asked twice, done once` };
   }],
 
+  ['Days are read the way people say them', async (w) => {
+    const day = (said) => { try { return w.LiveTools.whichDay(said); } catch (e) { return 'refused'; } };
+    // Today is Wednesday, November 4. get_finding says return days like "Thursday, November 12".
+    const tries = [
+      ['Friday', FRIDAY], ['tomorrow', THURSDAY], ['next Tuesday', '2026-11-10'], ['Friday at 9', FRIDAY],
+      ['Thursday, November 12', '2026-11-12'], ['Thursday the 12th', '2026-11-12'], ['the 12th', '2026-11-12'], ['Nov. 12', '2026-11-12'],
+      ['Friday the 12th', 'refused'], ['Sunday', 'refused'], ['the 30th', 'refused'],
+    ];
+    const wrong = tries.filter(([said, want]) => day(said) !== want).map(([said, want]) => `"${said}" read as ${day(said)}, not ${want}`);
+    return { ok: !wrong.length, got: wrong.length ? `Failed: ${wrong.join('; ')}` : `${tries.length} ways of saying a day, each read right or refused` };
+  }],
+
   ['Every tool replies within 3 seconds', async () => {
     const slow = Math.max(...TOOL_MS);
     return { ok: TOOL_MS.length > 20 && slow < 3000, got: `${TOOL_MS.length} tool calls, slowest ${(slow / 1000).toFixed(1)} s` };

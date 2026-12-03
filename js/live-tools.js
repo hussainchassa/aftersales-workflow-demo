@@ -35,8 +35,9 @@ window.LiveTools = (function () {
   const dayWords = (iso) => W().dayOf(iso).replace(/^on /, '');
 
   /**
-   * A day the booking form offers: a date (2026-11-06), "today", "tomorrow" or a weekday,
-   * which means the next one. The form offers 12 working days, so about two weeks.
+   * A day the booking form offers: a date (2026-11-06), "today", "tomorrow", a weekday,
+   * which means the next one, or a day of the month ("the 12th", "Thursday, November 12").
+   * The form offers 12 working days, so about two weeks.
    */
   function whichDay(day) {
     const s = snap();
@@ -48,7 +49,16 @@ window.LiveTools = (function () {
     else if (text === 'tomorrow') date = AS.toIso(AS.toN(s.today) + 1);
     else {
       const wd = WEEKDAYS.findIndex((w) => text.includes(w));
-      if (wd >= 0) date = days.find((d) => d !== s.today && AS.dateOf(AS.toN(d)).getUTCDay() === wd) || null;
+      // A day of the month ("the 12th", "Thursday, November 12") is exact, so it wins over the
+      // weekday. Two weeks of bookable days never have the same one twice. A bare number isn't
+      // one: in "Friday at 9" it's the time.
+      const dom = /\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+|the\s+)(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th)\b/.exec(text);
+      if (dom) {
+        date = days.find((d) => Number(d.slice(8)) === Number(dom[1] || dom[2])) || null;
+        if (date && wd >= 0 && AS.dateOf(AS.toN(date)).getUTCDay() !== wd) {
+          fail(`${dateWords(date)} isn't a ${WEEKDAYS[wd].replace(/^./, (c) => c.toUpperCase())}. Ask which day they meant.`);
+        }
+      } else if (wd >= 0) date = days.find((d) => d !== s.today && AS.dateOf(AS.toN(d)).getUTCDay() === wd) || null;
     }
     if (!date || !days.includes(date)) {
       fail(`We can book from today, ${dateWords(days[0])}, to ${dateWords(days[days.length - 1])}, and we're closed on Sundays. Ask for a day in that range, and pass it as a date like ${days[1]}.`);

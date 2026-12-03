@@ -17,7 +17,7 @@
  *   switchboard → tab  hello                    { people }
  *                      request call-ringing     { conversationId, direction, number?, role?, kind? }
  *                                               → { accepted: true, caller } or { accepted: false, reason }
- *                      request tool             { conversationId, name, args }  → what the agent hears (js/live-tools.js)
+ *                      request tool             { conversationId?, name, args }  → what the agent hears (js/live-tools.js)
  *                      event   call-answered    { conversationId }
  *                      event   call-line        { conversationId, speaker: 'agent' | 'customer', text }
  *                      event   call-ended       { conversationId, reason? }
@@ -146,10 +146,20 @@ window.Live = (function () {
       };
     },
 
-    /** One of the agent's tools, relayed from an MCP endpoint. The result is what the agent hears. */
-    tool({ conversationId, name, args }) {
-      if (!S.call || conversationId !== S.conversationId) throw new Error("That call isn't on screen any more.");
-      return window.LiveTools.run(S.call, name, args || {});
+    /**
+     * One of the agent's tools, relayed from an MCP endpoint. The result is what the agent
+     * hears. With no conversationId (the MCP Inspector, with no phone), the call on screen.
+     */
+    async tool({ conversationId, name, args }) {
+      if (!S.call || (conversationId && conversationId !== S.conversationId)) throw new Error("That call isn't on screen any more. End the call politely.");
+      try {
+        return await window.LiveTools.run(S.call, name, args || {});
+      } catch (err) {
+        if (err instanceof window.LiveTools.ToolError) throw err;
+        // A bug, not a refusal: the agent hears what to say, and the console has the detail.
+        console.error(err);
+        throw new Error('Something went wrong on our side. Tell the caller the service team will call them back, and end the call politely.');
+      }
     },
   };
 
