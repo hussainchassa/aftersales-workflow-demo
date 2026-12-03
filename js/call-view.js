@@ -190,6 +190,7 @@ window.CallView = (function () {
   Call.on('action', (e) => { appendEntry(e); sync(); });
   Call.on('update', (e) => { updateEntry(e); sync(); });
   Call.on('paused', () => { if (onCall()) render(main()); sync(); });
+  Call.on('caller', () => { if (onCall()) render(main()); sync(); });
   Call.on('reset', () => { hideRing(); stripGone = false; sync(); });
   Call.on('ended', () => {
     hideRing(); // A call that's never answered ends while it's still ringing.

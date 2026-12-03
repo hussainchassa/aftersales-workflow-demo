@@ -88,6 +88,7 @@ button.ro-row:hover { background: var(--brand-50); }
 .rw-done b { display: block; }
 .rw-done span { display: block; color: var(--ink-2); }
 .rw-done .rw-links { display: flex; gap: 14px; margin-top: 4px; }
+.rw-done.no { color: var(--amber); border-left-color: var(--amber); }
 .rw-links .ro-lnk { color: var(--brand); }
 
 @media (max-width: 1100px) { .ro-board { grid-template-columns: 1fr; } .ro-col:nth-child(2) .ro-panel, .ro-col:nth-child(3) .ro-panel { min-height: 0; } }

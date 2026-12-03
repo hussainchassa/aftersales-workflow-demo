@@ -45,7 +45,8 @@ window.RepairOrders = (function () {
       findings: [
         {
           id: 'f1', title: 'Front brake pads and rotors', note: 'Measured 2 mm, red. Replace before driving any distance.', severity: 'red',
-          by: 'Ana Ceban', at: '9:15 AM', op: 'Replace front brake pads and rotors', type: 'Brakes', hours: 2.2,
+          // item: what it is in the car's service schedule (js/vehicles.js), so a decline goes into the car's history.
+          by: 'Ana Ceban', at: '9:15 AM', op: 'Replace front brake pads and rotors', type: 'Brakes', hours: 2.2, item: 'front-pads',
           parts: [['PAD-F-XC40', 1], ['ROTOR-F-XC40', 1]], status: 'recommended', section: 'parts', checklist: 'Default Checklist', priced: null,
         },
         // Checklist lines the technician left at zero, like the DMS shows.
@@ -120,6 +121,8 @@ window.RepairOrders = (function () {
    * changes: { kind: 'approve', roId, findingId, by, booking: { date, from, tech }, arrives }.
    * Adds the work as a new requirement with operation, labor and parts lines, and marks
    * the finding approved.
+   * { kind: 'decline', roId, findingId, by, on } marks it declined: it leaves Recommended
+   * Work, and the car's history shows it was turned down (Vehicles.lookup).
    */
   function apply(changes) {
     (changes || []).forEach((c) => {
@@ -129,6 +132,10 @@ window.RepairOrders = (function () {
       if (c.kind === 'price') {
         // Parts and labor filled in, so the item moves along to Awaiting Approval.
         Object.assign(f, { priced: quote(f), section: 'approval' });
+        return;
+      }
+      if (c.kind === 'decline') {
+        Object.assign(f, { status: 'declined', section: 'declined', declinedBy: c.by, declinedOn: c.on });
         return;
       }
       if (c.kind !== 'approve') return;
@@ -147,8 +154,11 @@ window.RepairOrders = (function () {
     });
   }
 
+  /** Work customers turned down on this car, for its service history. */
+  const declinedFor = (reg) => state.filter((ro) => ro.reg === reg).flatMap((ro) => ro.findings.filter((f) => f.status === 'declined'));
+
   return {
-    list: () => state, get, pending, totals, rollup, findingPrice, quote, itemTotal, recommendedTotals, apply, TAX,
+    list: () => state, get, pending, declinedFor, totals, rollup, findingPrice, quote, itemTotal, recommendedTotals, apply, TAX,
     snapshot: () => clone(state), restore: (s) => { state = clone(s); },
   };
 })();

@@ -127,7 +127,9 @@ window.RepairOrderView = (function () {
     const t = RO.recommendedTotals(ro);
     const done = ro.findings.filter((f) => f.section === 'approved').map((f) => `<div class="ro-sheet rw-done">${ic('check', 'sm')}<div><b>${esc(f.title)}: approved by ${esc(ro.customer)} on the call.</b>
       <span>Added to Repair Details as requirement ${esc(f.requirement)}, parts ordered, return visit ${esc(window.L.dayLong(f.booking.date))} at ${window.Optimiser.rules.hhmm(f.booking.from)} with ${esc(f.booking.tech)}.</span>
-      <span class="rw-links"><button class="ro-lnk" data-a="ro-tab" data-v="Repair Details">View Repair Details</button><button class="ro-lnk" data-a="go-planner">Open planner</button></span></div></div>`).join('');
+      <span class="rw-links"><button class="ro-lnk" data-a="ro-tab" data-v="Repair Details">View Repair Details</button><button class="ro-lnk" data-a="go-planner">Open planner</button></span></div></div>`).join('')
+      + ro.findings.filter((f) => f.section === 'declined').map((f) => `<div class="ro-sheet rw-done no">${ic('alert', 'sm')}<div><b>${esc(f.title)}: declined by ${esc(f.declinedBy || ro.customer)} on the call.</b>
+      <span>Kept in the car's history, so it's offered again at the next visit.</span></div></div>`).join('');
     return `<div class="ro-icons rw-head">${['heart', 'restart', 'arrow', 'back'].map((n) => ic(n, 'sm')).join('')}</div>
       <div class="ro-sheet"><table class="rd rw-sumt"><thead><tr><th>Description</th><th class="n">Excluding Tax</th><th class="n">Including Tax</th></tr></thead><tbody>
         <tr><td>Recommended Work Cost Total</td><td class="n">${num(t.rec)}</td><td class="n">${num(t.recTax)}</td></tr>

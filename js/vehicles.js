@@ -143,10 +143,16 @@ window.Vehicles = (function () {
   /**
    * The car for a license plate, ignoring spaces and case, or null. modelYear is for
    * showing: a real person's car keeps its story car's dates, so the history still works.
+   * Work turned down on one of its repair orders counts as a flag the customer said no to,
+   * read fresh each time, so an undo or Reset takes it away again.
    */
   function lookup(reg) {
     const key = Object.keys(CARS).find((k) => norm(k) === norm(reg));
-    return key ? Object.assign({ reg: key, modelYear: String(CARS[key].year || CARS[key].registered.slice(0, 4)) }, CARS[key]) : null;
+    if (!key) return null;
+    const car = CARS[key];
+    const declined = window.RepairOrders ? window.RepairOrders.declinedFor(key).filter((f) => f.item) : [];
+    const flags = car.flags.concat(declined.map((f) => [f.declinedOn, f.item, f.severity, f.note.replace(/[,.].*$/, ''), true]));
+    return Object.assign({ reg: key, modelYear: String(car.year || car.registered.slice(0, 4)) }, car, { flags });
   }
 
   /** Last recorded mileage plus average daily miles since, to the nearest 100. */

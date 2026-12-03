@@ -68,7 +68,8 @@ window.Call = (function () {
 
   const TOOLS = {
     async start_booking(ctx, args) {
-      ctx.id = await C().agentStartBooking(args, 45 / S.speed);
+      // A live call types faster, so the tool replies while the caller is still listening.
+      ctx.id = await C().agentStartBooking(args, S.mode === 'live' ? 25 : 45 / S.speed);
       ctx.details = args;
       return ctx.id;
     },
@@ -89,10 +90,12 @@ window.Call = (function () {
       const sug = C().bookingInfo(ctx.id).suggestion;
       ctx.main = sug && sug.result.main;
       ctx.parts = ctx.main && ctx.chosen.length ? window.Parts.plan(needsOf(ctx.chosen), ctx.main.date, window.Workshop.snapshot().today, 'call') : [];
-      // Did the caller get the time they asked for? If not, could a swap free it?
+      // Did the caller get the time they asked for? If not, could a swap free it? Only an
+      // exact hour can be swapped for; "morning" or "as soon as possible" has nothing to free.
       const m = ctx.main;
-      ctx.gotPreferred = !!m && m.date === ctx.details.date && m.from === ctx.wantHour;
-      ctx.canSwap = !!m && !ctx.gotPreferred && !!window.Swap.findSwap({ date: ctx.details.date, hour: ctx.wantHour }, bookedCard(ctx, m), ctx.details.type);
+      const hour = ctx.wantHour != null;
+      ctx.gotPreferred = !!m && hour && m.date === ctx.details.date && m.from === ctx.wantHour;
+      ctx.canSwap = !!m && hour && !ctx.gotPreferred && !!window.Swap.findSwap({ date: ctx.details.date, hour: ctx.wantHour }, bookedCard(ctx, m), ctx.details.type);
       return ctx.main;
     },
     async book(ctx) {
@@ -132,7 +135,7 @@ window.Call = (function () {
     },
     /** Matching, for the day the customer asked for, after the parts can be in. */
     async find_return_slot(ctx) {
-      const r = window.Matching.suggest({ type: ctx.finding.type, date: ctx.returnDate, window: 'morning', customer: ctx.ro.customer }, snap());
+      const r = window.Matching.suggest({ type: ctx.finding.type, date: ctx.returnDate, window: ctx.returnWindow || 'morning', customer: ctx.ro.customer }, snap());
       ctx.slot = r && r.main;
       return ctx.slot;
     },
@@ -164,6 +167,19 @@ window.Call = (function () {
       return ctx.notice;
     },
   };
+
+  /**
+   * Once a live call is over, what the scripts do in their last steps: the caller's preferred
+   * time goes to an advisor, the swap request is marked, and the confirmation text is sent.
+   */
+  async function afterCall(ctx, caller) {
+    if (ctx.kind === 'inbound' && ctx.swap) C().swapRequest(Object.assign(ctx.swap, { callerName: caller.name, callerTitle: caller.title }));
+    if (ctx.kind === 'swap' && ctx.swap) {
+      if (ctx.swapped) await TOOLS.notify_customer(ctx);
+      C().swapFinished(ctx.swap, !!ctx.swapped);
+    }
+    if (ctx.kind === 'approval' && ctx.applied) await TOOLS.notify_customer(ctx);
+  }
 
   /** The caller's booking as a planner card, for working out a swap. */
   const bookedCard = (ctx, m) => ({ id: `a${ctx.id}`, res: m.tech, bay: m.bay, from: [m.date, m.from], to: [m.date, m.to], hrs: m.to - m.from });
@@ -346,7 +362,8 @@ window.Call = (function () {
         (ctx.partChanges || []).forEach((c) => lines.push(window.Parts.describe(c)));
         lines.push(`Return visit ${window.Matching.dayShort(sl.date)} ${R().hhmm(sl.from)} with ${sl.tech}, ${sl.bay}`);
       }
-      return { title: ctx.applied ? `${S.caller.title} approved the brakes. Return visit ${dayOf(sl.date)} at ${R().hhmm(sl.from)}.` : 'Nothing was changed.', lines };
+      if (ctx.declined) lines.push(`${ctx.finding.title} declined, and kept in the car's history`);
+      return { title: ctx.applied ? `${S.caller.title} approved the brakes. Return visit ${dayOf(sl.date)} at ${R().hhmm(sl.from)}.` : ctx.declined ? `${S.caller.title} declined the brakes for now.` : 'Nothing was changed.', lines };
     }
     if (S.direction === 'outbound') {
       const s = ctx.swap;
@@ -458,15 +475,16 @@ window.Call = (function () {
    * same events as a played call, so the screens can't tell the difference.
    *   caller:    { name, title, phone, shownPhone?, car? }
    *   direction: 'inbound' or 'outbound'
-   *   kind:      'inbound', 'swap' or 'approval', for the summary
+   *   kind:      'inbound', 'swap' or 'approval': which tools the call can use, and its summary
+   *   context:   what the call is about: { swap } for a swap call, { ro, finding, price } for an approval
    *   onReset:   called if the advisor presses Reset, with true if the call was still on
    */
-  function startLive({ caller, direction, kind, onReset }) {
+  function startLive({ caller, direction, kind, context, onReset }) {
     if (S.status === 'ringing' || S.status === 'live') return null;
     const run = ++S.run;
     S.speed = 1;
     beginStory(null, onReset);
-    S.ctx = { kind, chosen: [], offer: [] };
+    S.ctx = Object.assign({ kind, chosen: [], offer: [] }, context);
     Object.assign(S, { status: 'ringing', mode: 'live', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller });
     emit('ringing', caller);
     // A handle outlives its call: after a Reset or a newer call, it does nothing.
@@ -474,6 +492,15 @@ window.Call = (function () {
     const on = () => mine() && (S.status === 'ringing' || S.status === 'live');
     const handle = {
       ctx: S.ctx,
+      caller,
+      /** Still the call on screen, and not over. */
+      on,
+      /** A new caller gave their name: the call view and the summary use it from now on. */
+      rename(name, title) {
+        if (!mine()) return;
+        Object.assign(caller, { name, title: title || name, unknown: false });
+        emit('caller', caller);
+      },
       answer() {
         if (!mine() || S.status !== 'ringing') return;
         S.status = 'live';
@@ -520,9 +547,10 @@ window.Call = (function () {
         }
         if (answered) {
           C().agentEnd(`The AI agent finished the call with ${caller.name}.`);
-          C().callSummary(s.title, s.lines);
+          C().callSummary(s.title, s.lines, true);
         }
         emit('ended', s);
+        if (answered) afterCall(S.ctx, caller).catch((err) => console.error(err));
       },
     };
     return handle;
@@ -582,5 +610,7 @@ window.Call = (function () {
   return {
     on, emit, start, startOutbound, startApproval, startLive, restart, togglePause, elapsed, clock,
     state: () => S, live: () => S.status === 'ringing' || S.status === 'live',
+    // For js/live-tools.js: the same steps and wording the scripts use.
+    TOOLS, words: { dayOf, spokenTime, first, spoken, hoursWords, quarterHours, dollars, total },
   };
 })();

@@ -140,7 +140,7 @@ window.Copilot = (function () {
         <div class="c-result">${esc(m.title)}</div>
         <ul class="c-log">${m.lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
         <div class="c-acts"><button class="btn s" data-a="call-open">${ic('phone', 'sm')} View transcript</button></div>
-        <div class="safe">${ic('info', 'sm')}Simulated call. Nothing leaves this demo.</div></div>`;
+        <div class="safe">${ic('info', 'sm')}${m.live ? 'A real call, handled by the AI agent. The schedule is sample data.' : 'Simulated call. Nothing leaves this demo.'}</div></div>`;
     }
     if (m.kind === 'swap') return swapHtml(m);
     if (m.kind === 'pending') return pendingHtml(m);
@@ -959,6 +959,8 @@ window.Copilot = (function () {
     await typeInto(id, 'customer', d.customer, step);
     await typeInto(id, 'phone', d.phone, step);
     await typeInto(id, 'reg', d.reg, step * 2);
+    // A car we have no history for: the agent types what the caller said it is.
+    if (d.vehicle && !window.Vehicles.lookup(d.reg)) await typeInto(id, 'vehicle', d.vehicle, step);
     await wait(step * 4);
     bookingType(id, d.type);
     await wait(step * 4);
@@ -979,9 +981,10 @@ window.Copilot = (function () {
     return { form: findMsg('booking-form', id), extras: findMsg('booking-extras', id), suggestion: findMsg('booking-suggestion', id) };
   }
 
-  function callSummary(title, lines) {
+  /** live: a real call from the switchboard, rather than a played script. */
+  function callSummary(title, lines, live) {
     stick = true;
-    S.messages.push({ role: 'a', kind: 'call-summary', title, lines });
+    S.messages.push({ role: 'a', kind: 'call-summary', title, lines, live: !!live });
     paint(true);
   }
 
@@ -1268,7 +1271,7 @@ window.Copilot = (function () {
   }
 
   return { setMode, mode: () => S.mode, send, setOpen, newChat, jump, toggleSteps, isOpen: () => S.open, applyFilter, reopen, setContext, state: () => S.state, plan: () => S.plan, planChanged, applyPlan, undoPlan, formInput, bookingType, nextStep, toggleExtra, toggleMore, extrasMileage, findTechnician, book, previewBooking,
-    agentBegin, agentEnd, agentStartBooking, setExtras, bookingInfo, callSummary, resetForCall, busy: () => S.busy,
+    agentBegin, agentEnd, agentStartBooking, setExtras, bookingInfo, bookingDays, callSummary, resetForCall, busy: () => S.busy,
     swapRequest, previewSwap, declineSwap, approveSwap, applySwap, notifyCustomer, swaps: () => S.messages.filter((m) => m.kind === 'swap'),
     swapFinished, applyApproval, truncate, messageCount: () => S.messages.length,
     referAcquisition, dismissAcquisition, toggleAcquisition, acquisitions: () => S.messages.filter((m) => m.kind === 'acquisition') };

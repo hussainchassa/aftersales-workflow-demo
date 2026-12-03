@@ -17,6 +17,7 @@
  *   switchboard → tab  hello                    { people }
  *                      request call-ringing     { conversationId, direction, number?, role?, kind? }
  *                                               → { accepted: true, caller } or { accepted: false, reason }
+ *                      request tool             { conversationId, name, args }  → what the agent hears (js/live-tools.js)
  *                      event   call-answered    { conversationId }
  *                      event   call-line        { conversationId, speaker: 'agent' | 'customer', text }
  *                      event   call-ended       { conversationId, reason? }
@@ -144,6 +145,12 @@ window.Live = (function () {
         caller: known ? { name: known.name, title: known.title, car: car ? { plate: car.reg, make: car.make, model: car.model, year: car.modelYear } : null } : null,
       };
     },
+
+    /** One of the agent's tools, relayed from an MCP endpoint. The result is what the agent hears. */
+    tool({ conversationId, name, args }) {
+      if (!S.call || conversationId !== S.conversationId) throw new Error("That call isn't on screen any more.");
+      return window.LiveTools.run(S.call, name, args || {});
+    },
   };
 
   const EVENTS = {
@@ -188,6 +195,8 @@ window.Live = (function () {
     receive, send,
     state: () => S.state,
     current: () => S.call,
+    /** From the console: runs a tool on the call on screen, as the agent would. */
+    tool: (name, args) => window.LiveTools.run(S.call, name, args || {}),
     /** Tests: see every message the tab sends. */
     watch: (fn) => watchers.push(fn),
   };

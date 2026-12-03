@@ -249,6 +249,19 @@ async function run() {
     f.remove();
   }
 
+  // The live agent's tools: a fresh copy of the app for each, since each changes the schedule.
+  for (const [name, check] of LIVE_TOOLS) {
+    const f = await freshApp();
+    let res;
+    try { res = await check(f.contentWindow); } catch (e) { res = { ok: false, got: `Error: ${e.message}` }; }
+    total++; if (res.ok) pass++;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>Live tools</td><td>${name}</td><td class="${res.ok ? 'pass' : 'fail'}">${res.ok ? 'Pass' : 'Fail'}</td><td></td>`;
+    tr.lastChild.textContent = res.got || '';
+    rows.appendChild(tr);
+    f.remove();
+  }
+
   // US conventions: the shared formats, the planner's date boxes, and no British words anywhere.
   for (const [name, check] of [['Money, times and dates', checkLocale], ['Planner date boxes', checkDateBoxes], ['No British words', checkWords]]) {
     let res;
@@ -541,6 +554,204 @@ const LIVE = [
     const ok = r.accepted && r.caller === null && card.includes('•••-0000') && card.includes('not a customer yet')
       && !w.document.getElementById('call-ring') && w.Call.state().status === 'ended' && w.document.querySelectorAll('.call-sum').length === summaries;
     return { ok, got: `Reply caller ${JSON.stringify(r.caller)}; card "${card}"; then ${w.document.getElementById('call-ring') ? 'CARD STILL UP' : 'card gone'}, no summary` };
+  }],
+];
+
+/* ---------- the live agent's tools: js/live-tools.js ---------- */
+
+// How long each tool took, in ms. The agent waits in silence for each, so none should take long.
+const TOOL_MS = [];
+
+/** Runs a tool as the agent would. Resolves with what it returned, or { error } with what the agent would read. */
+async function use(w, h, name, args) {
+  const t0 = performance.now();
+  try { return await w.LiveTools.run(h, name, args); } catch (e) { return { error: e.message }; } finally { TOOL_MS.push(performance.now() - t0); }
+}
+
+/** An incoming live call from a number, answered. Its conversation id is kept for hanging up. */
+let lastCall = null;
+async function incoming(w, number) {
+  lastCall = `t${++liveId}`;
+  await ring(w, { conversationId: lastCall, direction: 'inbound', number });
+  const h = w.Live.current();
+  h.answer();
+  return h;
+}
+
+/** What a tool did on screen: the planner cards and the copilot's messages, to check nothing changed. */
+const footprint = (w) => JSON.stringify(w.Workshop.snapshot().cards) + w.Copilot.messageCount();
+
+const nextWeekday = (w, day) => { let n = w.AS.toN(TODAY) + 1; while (w.AS.dateOf(n).getUTCDay() !== day) n++; return w.AS.toIso(n); };
+
+const LIVE_TOOLS = [
+  ['Incoming: the cast caller books, with extras and a preferred time', async (w) => {
+    await w.Live.receive({ type: 'hello', people: PEOPLE });
+    const h = await incoming(w, '+14075550190');
+    const fails = [];
+    const who = await use(w, h, 'find_customer', {});
+    if (!who.found || who.cars[0].plate !== 'ABC D12') fails.push(`find_customer ${JSON.stringify(who)}`);
+    const start = await use(w, h, 'start_booking', { job_type: 'major service', day: 'Friday', preferred_time: '8 AM' });
+    const form = start.error ? null : w.Copilot.bookingInfo(h.ctx.id).form.form;
+    if (start.error || start.day !== 'Friday, November 6' || start.extras_worth_offering.length !== 3) fails.push(`start_booking ${start.error || start.extras_worth_offering.length}`);
+    if (!form || form.phone !== '(•••) •••-0190' || form.reg !== 'ABC D12' || form.type !== 'Major service') fails.push(`form ${form && `${form.phone} ${form.reg} ${form.type}`}`);
+    const slot = await use(w, h, 'find_slot', { accepted_extras: start.extras_worth_offering.map((x) => x.id) });
+    if (!slot.found || slot.preferred_time_free !== false || !slot.swap_possible || !/^\$/.test(slot.extras_with_tax)) fails.push(`find_slot ${JSON.stringify(slot)}`);
+    const again = await use(w, h, 'find_slot', {});
+    if (!again.error) fails.push('find_slot ran twice');
+    const done = await use(w, h, 'confirm_booking', { log_preferred_time: true });
+    const twice = await use(w, h, 'confirm_booking', { log_preferred_time: true });
+    const cards = w.Workshop.snapshot().cards.filter((c) => c.id === `a${h.ctx.id}`);
+    if (!done.booked || !done.preferred_time_logged || !twice.already_booked || cards.length !== 1 || !cards[0].l1.startsWith('ABC D12')) fails.push(`confirm ${JSON.stringify(done)}, ${cards.length} cards`);
+    await tell(w, 'call-ended', { conversationId: lastCall });
+    await new Promise((r) => setTimeout(r, 50));
+    const swap = w.Copilot.swaps()[0];
+    if (!swap || swap.swap.blocker.customer !== 'Ms. B. Example') fails.push(`swap request ${swap ? swap.swap.blocker.customer : 'missing'}`);
+    const marks = h.ctx && w.Call.state().entries.filter((e) => e.kind === 'action');
+    if (marks.length !== 4 || marks.some((m) => !m.done)) fails.push(`${marks.length} markers`);
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `${slot.technician} ${slot.day} at ${slot.time} (8 AM taken), ${slot.extras.length} extras ${slot.extras_with_tax}; booked once; form shows •••-0190; swap request with Ms. B. Example; 4 markers` };
+  }],
+
+  ['Incoming: wrong input is refused and changes nothing', async (w) => {
+    const h = await incoming(w, '(407) 555-0123');
+    await use(w, h, 'find_customer', {});
+    const before = footprint(w);
+    const tries = [
+      ['start_booking', { job_type: 'Oil change', day: FRIDAY, preferred_time: '8 AM' }, /brakes, tires, major service, diesel, diagnostics/],
+      ['start_booking', { job_type: 'Brakes', day: '2026-12-25' }, /Nov(ember)? 1\d|closed on Sundays/],
+      ['start_booking', { job_type: 'Brakes', day: 'Sunday' }, /closed on Sundays/],
+      ['start_booking', { job_type: 'Brakes', day: FRIDAY, preferred_time: '7 PM' }, /8 AM and 5 PM/],
+      ['start_booking', { job_type: 'Brakes', day: FRIDAY, preferred_time: 'teatime' }, /couldn't read/],
+      ['answer_swap', { option: 1 }, /isn't for this call/],
+      ['get_finding', {}, /isn't for this call/],
+      ['add_customer', { name: 'X', plate: 'X', make: 'X', model: 'X' }, /already a customer/],
+      ['make_coffee', {}, /no tool called/],
+    ];
+    const bad = [];
+    for (const [name, args, want] of tries) {
+      const r = await use(w, h, name, args);
+      if (!r.error || !want.test(r.error)) bad.push(`${name}: ${r.error || 'RAN'}`);
+    }
+    const same = footprint(w) === before;
+    return { ok: !bad.length && same, got: bad.length ? `Failed: ${bad.join('; ')}` : `${tries.length} refused with a reason, ${same ? 'nothing changed' : 'SOMETHING CHANGED'}` };
+  }],
+
+  ['Incoming: tools out of turn change nothing', async (w) => {
+    const h = await incoming(w, '(407) 555-0123');
+    const all = [];
+    const changed = [];
+    // Each step: tools that must be refused at this point, checked against the screen before them.
+    const refused = async (when, calls) => {
+      const before = footprint(w);
+      for (const [name, args] of calls) all.push([`${name} ${when}`, (await use(w, h, name, args)).error]);
+      if (footprint(w) !== before) changed.push(when);
+    };
+    await refused('first', [['start_booking', { job_type: 'Brakes', day: FRIDAY }], ['find_slot', {}], ['confirm_booking', {}]]);
+    await use(w, h, 'find_customer', {});
+    await refused('after find_customer', [['find_slot', {}], ['confirm_booking', {}]]);
+    await use(w, h, 'start_booking', { job_type: 'Brakes', day: FRIDAY });
+    await refused('after start_booking', [['confirm_booking', {}]]);
+    const quiet = all.filter(([, e]) => !e).map(([n]) => n);
+    // Each refusal names the tool to call instead, so the agent knows what to do.
+    const vague = all.filter(([, e]) => e && !/find_customer|add_customer|start_booking|find_slot/.test(e)).map(([n]) => `${n}: "${n && all.find((x) => x[0] === n)[1]}"`);
+    const ok = !quiet.length && !vague.length && !changed.length;
+    return { ok, got: quiet.length ? `Ran out of turn: ${quiet.join(', ')}` : vague.length ? `No tool named in ${vague.join('; ')}` : changed.length ? `Changed the screen: ${changed.join(', ')}` : `${all.length} refused, each naming what to call. e.g. "${all[0][1]}"` };
+  }],
+
+  ['Incoming: a new caller is added and booked', async (w) => {
+    const h = await incoming(w, '+13215550000');
+    const fails = [];
+    const who = await use(w, h, 'find_customer', {});
+    if (who.found !== false) fails.push('found a stranger');
+    const early = await use(w, h, 'start_booking', { job_type: 'Diagnostics', day: 'tomorrow' });
+    if (!early.error || !/add_customer/.test(early.error)) fails.push(`start_booking before add_customer: ${early.error || 'RAN'}`);
+    const missing = await use(w, h, 'add_customer', { name: 'Jordan Lee', plate: 'NEW 123' });
+    if (!missing.error || !/make and model/.test(missing.error)) fails.push(`missing details ${missing.error}`);
+    const added = await use(w, h, 'add_customer', { name: 'Jordan Lee', plate: 'new 123', make: 'Honda', model: 'Civic', year: 2019 });
+    if (!added.added || added.car !== '2019 Honda Civic' || w.Call.state().caller.name !== 'Jordan Lee') fails.push(`add_customer ${JSON.stringify(added)}`);
+    const header = w.document.querySelector('.call-h b');
+    if (!header || header.textContent !== 'Jordan Lee') fails.push(`header "${header && header.textContent}"`);
+    const start = await use(w, h, 'start_booking', { job_type: 'Diagnostics', day: 'tomorrow', preferred_time: 'morning' });
+    if (start.error || start.extras_worth_offering.length || !/no service history/.test(start.note)) fails.push(`start ${start.error || start.note}`);
+    const slot = await use(w, h, 'find_slot', { accepted_extras: [] });
+    const done = await use(w, h, 'confirm_booking', {});
+    const card = w.Workshop.snapshot().cards.find((c) => c.id === `a${h.ctx.id}`);
+    if (!slot.found || slot.swap_possible || !done.booked || !card || card.l1 !== 'NEW 123 - Honda Civic' || !/Jordan Lee/.test(card.l2)) fails.push(`booked ${card ? `${card.l1} / ${card.l2}` : 'nothing'}`);
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `Jordan Lee added, ${slot.technician} tomorrow at ${slot.time}, card "${card.l1}"` };
+  }],
+
+  ['Swap call: the options, then a move', async (w) => {
+    await w.Call.start({ speed: 25 });
+    const req = w.Copilot.swaps()[0];
+    if (!req) return { ok: false, got: 'No swap request from the Patel call' };
+    const b = req.swap.blocker;
+    const h = w.Call.startLive({ caller: w.Vehicles.lookupCaller(b.phone), direction: 'outbound', kind: 'swap', context: { swap: req.swap } });
+    h.answer();
+    const fails = [];
+    const early = await use(w, h, 'answer_swap', { option: 1 });
+    if (!early.error || !/get_swap_options/.test(early.error)) fails.push(`answer before options: ${early.error || 'RAN'}`);
+    const wrong = await use(w, h, 'start_booking', { job_type: 'Brakes', day: FRIDAY });
+    if (!wrong.error) fails.push('an incoming tool ran on a swap call');
+    const opts = await use(w, h, 'get_swap_options', {});
+    if (!opts.options || !opts.options.length || opts.current_booking.time !== '8 AM') fails.push(`options ${JSON.stringify(opts)}`);
+    const nothing = await use(w, h, 'answer_swap', {});
+    if (!nothing.error) fails.push('answer_swap with no answer ran');
+    const moved = await use(w, h, 'answer_swap', { option: 1 });
+    const snap = w.Workshop.snapshot();
+    const patel = snap.cards.find((c) => c.id === req.swap.moved.id);
+    const hughes = snap.cards.find((c) => c.id === b.id);
+    const alt = req.swap.alternatives[0];
+    if (!moved.moved || patel.from[1] !== 8 || hughes.from[0] !== alt.date || hughes.from[1] !== alt.from) fails.push(`move ${JSON.stringify(moved)}`);
+    h.end();
+    await new Promise((r) => setTimeout(r, 50));
+    if (req.state !== 'done') fails.push(`request ${req.state}`);
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `Ms. Hughes → ${moved.day} at ${moved.time}, Mr. Patel → 8 AM; request done` };
+  }],
+
+  ["Approval call: a decline goes into the car's history", async (w) => {
+    const RO = w.RepairOrders;
+    const ro = RO.get(71512);
+    const finding = ro.findings[0];
+    const h = w.Call.startLive({ caller: w.Vehicles.byRole('approval'), direction: 'outbound', kind: 'approval', context: { ro, finding, price: RO.findingPrice(finding) } });
+    h.answer();
+    const fails = [];
+    const early = await use(w, h, 'find_return_slot', { day: 'Monday' });
+    if (!early.error || !/get_finding/.test(early.error)) fails.push(`slot before finding: ${early.error || 'RAN'}`);
+    const f = await use(w, h, 'get_finding', {});
+    if (f.error || !/^\$/.test(f.price_with_tax) || f.can_do_today || !f.parts_arrive) fails.push(`get_finding ${JSON.stringify(f)}`);
+    const tooSoon = await use(w, h, 'find_return_slot', { day: 'today' });
+    if (!tooSoon.error || !/parts arrive/.test(tooSoon.error)) fails.push(`return before the parts: ${tooSoon.error || 'RAN'}`);
+    const yesNoSlot = await use(w, h, 'answer_finding', { approve: true });
+    if (!yesNoSlot.error || !/find_return_slot/.test(yesNoSlot.error)) fails.push('approved with no slot');
+    const no = await use(w, h, 'answer_finding', { approve: false });
+    const flagged = w.Vehicles.lookup('FDK L70').flags.find((x) => x[1] === 'front-pads');
+    const offer = w.Upsell.extras({ reg: 'FDK L70', type: 'Major service', date: nextWeekday(w, 1), today: TODAY }).items.find((i) => i.id === 'front-pads');
+    if (no.approved !== false || RO.get(71512).findings[0].status !== 'declined' || !flagged || !offer || !/said not yet/.test(offer.reason)) fails.push(`decline: ${offer ? offer.reason : 'not offered next time'}`);
+    await w.Call.restart();
+    const back = RO.get(71512).findings[0].status === 'recommended' && !w.Vehicles.lookup('FDK L70').flags.some((x) => x[1] === 'front-pads');
+    if (!back) fails.push('Reset left the decline');
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `${f.price_with_tax}, parts ${f.parts_arrive}; declined → next visit offers "${offer.reason}"; Reset takes it back` };
+  }],
+
+  ['Approval call: approved, with a return visit', async (w) => {
+    const RO = w.RepairOrders;
+    const ro = RO.get(71512);
+    const finding = ro.findings[0];
+    const h = w.Call.startLive({ caller: w.Vehicles.byRole('approval'), direction: 'outbound', kind: 'approval', context: { ro, finding, price: RO.findingPrice(finding) } });
+    h.answer();
+    await use(w, h, 'get_finding', {});
+    const monday = nextWeekday(w, 1);
+    const slot = await use(w, h, 'find_return_slot', { day: monday, time_of_day: 'morning' });
+    const yes = await use(w, h, 'answer_finding', { approve: true });
+    const again = await use(w, h, 'answer_finding', { approve: true });
+    const card = w.Workshop.snapshot().cards.find((c) => c.id === 'r71512');
+    const f = RO.get(71512).findings[0];
+    const ok = slot.found && yes.approved && again.already_done && f.status === 'approved' && card && card.from[0] === monday && w.Parts.state().orders.some((o) => /XC40/.test(o.part));
+    return { ok, got: `${slot.technician} ${slot.day} at ${slot.time}; ${yes.approved ? 'approved' : `NOT APPROVED ${yes.error || yes.next}`}; card ${card ? card.from.join(' ') : 'missing'}; asked twice, done once` };
+  }],
+
+  ['Every tool replies within 3 seconds', async () => {
+    const slow = Math.max(...TOOL_MS);
+    return { ok: TOOL_MS.length > 20 && slow < 3000, got: `${TOOL_MS.length} tool calls, slowest ${(slow / 1000).toFixed(1)} s` };
   }],
 ];
 

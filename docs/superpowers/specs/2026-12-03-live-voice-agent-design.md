@@ -237,6 +237,8 @@ It ends with a checklist for the day of the demo.
 - Real people's numbers show on screen as their last four digits only, as `(•••) •••-0190`. The full number stays in the data for matching.
 - A cast car keeps the story car's visit history and shows its own model year. Numbers match with or without the leading `+1`.
 - Roles are cast once per page load, so a reconnect doesn't recast them. A second tab with the link takes over, and the first stops rather than taking turns.
+- `start_booking` takes no plate: it books the car of the customer `find_customer` or `add_customer` found. A refused tool's message always names the tool to call instead.
+- A declined finding is read into the car's history from the repair order each time, so Reset takes it out of the history too.
 - A declined finding goes into the car's history.
 - Recording off and history kept as briefly as possible.
 - A volunteer's ElevenLabs conversation deleted automatically at hang-up; Twilio's log cleared by hand after the show.

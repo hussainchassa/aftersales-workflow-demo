@@ -144,6 +144,22 @@ This step proves the riskiest assumption before anything is built on it: that El
   - a wrong job type refused
   - the brake decline marks the finding and adds it to the car's history
 - **Done when:** the tests pass, and calling the tools from the console fills in the booking on screen.
+- **Done 2026-12-03.**
+  - **79 of 79 pass on the scenarios page,** including 8 for the tools: a booking for the cast caller, wrong input, tools out of turn, a new caller, the swap call, the brake decline, the brake approval, and timing. Across 45 tool calls the slowest took 2.5 seconds.
+  - **From the console,** `Live.tool('start_booking', …)` on a live call fills in the copilot's form on screen, and the rest of the tools book Mr. Patel with John on Friday at 9:30 AM, with the swap request after the call, as in the script.
+  - **What step 6 lists** (names and inputs; the descriptions and schemas are step 6's):
+    - incoming: `find_customer {}`, `add_customer { name, plate, make, model, year? }`, `start_booking { job_type, day, preferred_time? }`, `find_slot { accepted_extras: [ids] }`, `confirm_booking { log_preferred_time? }`
+    - swap: `get_swap_options {}`, `answer_swap { option | decline }`
+    - approval: `get_finding {}`, `find_return_slot { day, time_of_day? }`, `answer_finding { approve }`
+    - `start_booking` takes no plate: it books the car of the customer found or added. `find_slot` takes the extras' ids from `start_booking`'s result.
+    - A day can be a date (`2026-11-06`), "today", "tomorrow" or a weekday (the next one). A time can be "8 AM", "2 PM", "first thing" (8 AM), "morning", "afternoon" or "as soon as possible". Jobs start between 8 AM and 5 PM.
+  - **The tab's side of a tool call:** the request `tool { conversationId, name, args }`. Its result is what the agent hears. A refusal comes back as the reply's error, so step 6 should return that message as an MCP tool error (`isError: true`), for the agent to read.
+  - **Each call's state lives on its live call,** not in a separate table by conversation id: the tab has one call at a time, and the switchboard's `conversationId` already picks it out.
+  - **Steps 8 and 9 pass what the call is about** when they start it: `context: { swap }` for the swap call, and `context: { ro, finding, price }` for the approval.
+  - **After a live call,** the tab does what the scripts do in their last steps: logs the swap request, marks it done, and sends the confirmation text.
+  - **A declined finding is a repair order change,** and the car's history reads declined work from the repair orders each time. So Reset takes the decline out of the history too.
+  - **Tools on one call run one at a time,** because the copilot can only do one thing at a time.
+  - **Live call summaries say they were real calls,** not "Simulated call".
 
 ## 6. The MCP endpoints
 
