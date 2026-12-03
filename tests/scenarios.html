@@ -437,6 +437,7 @@ function checkLocale() {
     [L.money(1234.5), '$1,235'], [L.money(-5, { cents: true }), '-$5.00'], [L.money(165, { cents: true }), '$165.00'],
     [L.moneyShort(2130000), '$2.13M'], [L.moneyShort(45200), '$45K'], [L.approx(5940), '$5,900'],
     [L.time(8), '8:00 AM'], [L.time(13.5), '1:30 PM'], [L.time(12), '12:00 PM'], [L.time(0), '12:00 AM'], [L.hourLabel(15), '3p'],
+    [L.spokenTime(8), '8 AM'], [L.spokenTime(12), 'noon'], [L.spokenTime(12.5), '12:30 PM'], [L.spokenTime(9.5), '9:30 AM'], [L.spokenTime(14), '2 PM'],
     [L.dateMedium('2026-11-04'), 'Nov 4, 2026'], [L.dateLong('2026-11-06'), 'Friday, November 6, 2026'], [L.dayShort('2026-11-06'), 'Fri, Nov 6'],
     [L.withTax(100).toFixed(2), '106.50'], [L.HOME, 'Orlando'],
   ];

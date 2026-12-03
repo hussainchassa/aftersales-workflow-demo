@@ -59,9 +59,16 @@ window.L = (function () {
     return `${hour % 12 || 12}:${String(min).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
   }
 
-  /** How a time is said out loud on a call: 8 → "8 AM", 9.5 → "9:30 AM". */
+  /**
+   * How a time is said out loud on a call: 8 → "8 AM", 12 → "noon", 9.5 → "9:30 AM".
+   * The call scripts use it for every time the agent speaks, and so will the live voice
+   * agent. AM and PM stay on, so a time repeated back to confirm a booking can't be misheard.
+   */
   function spokenTime(h) {
-    return time(h).replace(':00 ', ' ');
+    const { hour, min } = split(h);
+    if (hour === 12 && min === 0) return 'noon';
+    if (min === 0) return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
+    return time(h);
   }
 
   /** The planner's hour grid, where space is tight: 7 → "7a", 12 → "12p", 13 → "1p". */
