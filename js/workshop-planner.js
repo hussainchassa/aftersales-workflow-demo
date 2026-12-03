@@ -467,6 +467,23 @@ window.Workshop = (function () {
     };
   }
 
+  /**
+   * Live mode: a customer's bookings follow their story role to a real person. Changes
+   * the cards in place, and in the undo history, so an undo never brings back the old name.
+   * before: { name, phone }. now: { name, title, phone, reg, make, model }.
+   */
+  function recastCustomer(before, now) {
+    const digits = (s) => String(s || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+    const recast = (c) => {
+      if (!c.phone || digits(c.phone) !== digits(before.phone)) return;
+      c.l1 = `${now.reg} - ${now.make} - ${now.model}`;
+      c.l2 = c.l2.replace(before.name, now.name);
+      Object.assign(c, { customer: now.name, title: now.title, phone: now.phone });
+    };
+    live.cards.forEach(recast);
+    history.forEach((h) => h.cards.forEach(recast));
+  }
+
   /** Everything a demo restart needs to put back: the schedule, its undo history and the parts. */
   function saveState() {
     return clone(Object.assign({ cards: live.cards, jobs: live.jobs, holds: live.holds, history }, sideState()));
@@ -481,5 +498,5 @@ window.Workshop = (function () {
     state.preview = null;
   }
 
-  return { render, search, pickDate, toggleDay, capacity, setView, preview, clearPreview, apply, undo, snapshot, saveState, restoreState, canUndo: () => history.length > 0 };
+  return { render, search, pickDate, toggleDay, capacity, setView, preview, clearPreview, apply, undo, snapshot, saveState, restoreState, recastCustomer, canUndo: () => history.length > 0 };
 })();

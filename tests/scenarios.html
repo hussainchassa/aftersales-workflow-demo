@@ -231,6 +231,24 @@ async function run() {
     f.remove();
   }
 
+  // Live mode: one copy of the app, the way a demo runs: roles cast, then calls one after another.
+  {
+    const f = await freshApp();
+    const w = f.contentWindow;
+    const sent = [];
+    w.Live.watch((m) => sent.push(m));
+    for (const [name, check] of LIVE) {
+      let res;
+      try { res = await check(w, sent); } catch (e) { res = { ok: false, got: `Error: ${e.message}` }; }
+      total++; if (res.ok) pass++;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>Live mode</td><td>${name}</td><td class="${res.ok ? 'pass' : 'fail'}">${res.ok ? 'Pass' : 'Fail'}</td><td></td>`;
+      tr.lastChild.textContent = res.got || '';
+      rows.appendChild(tr);
+    }
+    f.remove();
+  }
+
   // US conventions: the shared formats, the planner's date boxes, and no British words anywhere.
   for (const [name, check] of [['Money, times and dates', checkLocale], ['Planner date boxes', checkDateBoxes], ['No British words', checkWords]]) {
     let res;
@@ -424,6 +442,107 @@ async function checkApproval(w) {
     && !w.Workshop.snapshot().cards.some((c) => c.id === 'r71512') && !w.Parts.state().orders.some((o) => /XC40/.test(o.part));
   return { ok: ok && undone, got: `${w.L.money(ctx.price)} added (${added.toFixed(2)}), parts arrive ${arrives}, return ${card.from[0]} ${hhmm(card.from[1])} with ${card.res}, ${clean ? 'no clashes' : 'CLASH'}, undo ${undone ? 'reverses it all' : 'FAILED'}` };
 }
+
+/* ---------- live mode: js/live.js, driven by stand-in switchboard messages ---------- */
+
+// The shape of switchboard/people.json. The caller's number is written the way a phone network sends it.
+const PEOPLE = {
+  caller: { name: 'Mr. A. Example', title: 'Mr. Example', phone: '+1 407 555 0190', car: { plate: 'ABC D12', make: 'Ford', model: 'Explorer XLT', year: 2022 } },
+  swap: { name: 'Ms. B. Example', title: 'Ms. Example', phone: '(407) 555-0191', car: { plate: 'XYZ W34', make: 'Toyota', model: 'Camry SE', year: 2021 } },
+};
+
+let liveId = 0;
+const ring = (w, params) => w.Live.receive({ type: 'request', id: ++liveId, method: 'call-ringing', params });
+const tell = (w, event, data) => w.Live.receive({ type: 'event', event, data });
+const shown = (w, sel) => { const el = w.document.querySelector(sel); return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; };
+const resets = (sent) => sent.filter((m) => m.type === 'event' && m.event === 'call-reset');
+
+/** Clicks Reset on the call view and waits for the switchboard to be told. */
+async function pressReset(w, sent) {
+  const n = resets(sent).length;
+  w.document.querySelector('.call-f [data-a="call-restart"]').click();
+  for (let i = 0; i < 100 && resets(sent).length === n; i++) await new Promise((r) => setTimeout(r, 50));
+  return resets(sent)[n];
+}
+
+const LIVE = [
+  ['Real people take the story roles', async (w) => {
+    await w.Live.receive({ type: 'hello', people: PEOPLE });
+    const fails = [];
+    const caller = w.Vehicles.byRole('caller');
+    const story = w.Vehicles.lookup('LKW T47');
+    if (caller.name !== 'Mr. A. Example' || caller.shownPhone !== '(•••) •••-0190') fails.push(`caller ${caller.name} ${caller.shownPhone}`);
+    if (caller.car.reg !== 'ABC D12' || caller.car.modelYear !== '2022' || caller.car.make !== 'Ford' || caller.car.visits.length !== story.visits.length) fails.push('caller car');
+    const cards = w.Workshop.snapshot().cards;
+    const swapCard = cards.find((c) => c.customer === 'Ms. B. Example');
+    if (!swapCard || !swapCard.l1.startsWith('XYZ W34 - Toyota - Camry SE') || swapCard.from[0] !== FRIDAY || swapCard.from[1] !== 8) fails.push(`swap card ${swapCard ? `${swapCard.l1} ${swapCard.from}` : 'missing'}`);
+    if (cards.some((c) => c.phone === '(407) 555-0145' || /Hughes/.test(c.l2))) fails.push('Ms. Hughes still on the planner');
+    if (shown(w, '#live-link') !== 'Live') fails.push(`marker "${shown(w, '#live-link')}"`);
+    // A reconnect says hello again; the roles were cast once and stay as they are.
+    await w.Live.receive({ type: 'hello', people: { caller: Object.assign({}, PEOPLE.caller, { name: 'Someone Else' }) } });
+    if (w.Vehicles.byRole('caller').name !== 'Mr. A. Example') fails.push('recast on reconnect');
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `${caller.name} (${caller.shownPhone}) has ${caller.car.reg} ${caller.car.modelYear} ${caller.car.make} with ${story.visits.length} visits; ${swapCard.customer} has Friday 8 AM; marker Live` };
+  }],
+
+  ['A call from the cast caller', async (w, sent) => {
+    const fails = [];
+    const reply = await ring(w, { conversationId: 'c1', direction: 'inbound', number: '+14075550190' });
+    const r = reply.result;
+    if (!r.accepted || r.caller.name !== 'Mr. A. Example' || r.caller.car.plate !== 'ABC D12' || r.caller.car.year !== '2022') fails.push(`reply ${JSON.stringify(r)}`);
+    if (!sent.some((m) => m.type === 'reply' && m.id === reply.id)) fails.push('reply not sent');
+    const card = shown(w, '#call-ring');
+    if (!card.includes('•••-0190') || card.includes('555') || !card.includes('matched to Mr. A. Example')) fails.push(`ring card "${card}"`);
+    const busy = (await ring(w, { conversationId: 'c2', direction: 'inbound', number: '4075550123' })).result;
+    if (busy.accepted !== false || busy.reason !== 'busy') fails.push('second call not refused');
+
+    await tell(w, 'call-line', { conversationId: 'c1', speaker: 'agent', text: 'Thanks for calling Orlando service, how can I help?' });
+    await tell(w, 'call-line', { conversationId: 'c1', speaker: 'customer', text: 'I need my Explorer serviced.' });
+    await tell(w, 'call-line', { conversationId: 'old', speaker: 'customer', text: 'From a call that already ended.' });
+    const s = w.Call.state();
+    if (s.status !== 'live' || w.App.view() !== 'call' || s.entries.length !== 2) fails.push(`status ${s.status}, view ${w.App.view()}, ${s.entries.length} lines`);
+    const h = w.Live.current();
+    const marker = h.action('find_technician', 'Finding a technician');
+    h.done(marker, 'Found Megan at 8 AM');
+    if (!shown(w, '#call-tx').includes('Found Megan at 8 AM')) fails.push('action marker');
+    const buttons = [...w.document.querySelectorAll('.call-f button')].map((b) => b.textContent.trim());
+    if (buttons.join() !== 'Reset' || !shown(w, '.call-f').includes('Live call')) fails.push(`footer ${buttons.join(', ')}`);
+
+    const summaries = w.document.querySelectorAll('.call-sum').length;
+    await tell(w, 'call-ended', { conversationId: 'c1', reason: 'hangup' });
+    const sum = w.document.querySelectorAll('.call-sum');
+    if (w.Call.state().status !== 'ended' || sum.length !== summaries + 1 || !sum[sum.length - 1].textContent.includes("Mr. Example wasn't booked")) fails.push('no summary');
+    if (w.Live.current()) fails.push('handle kept after the end');
+    const reset = await pressReset(w, sent);
+    if (!reset || reset.data.conversationId !== 'c1' || reset.data.wasOn !== false) fails.push(`reset ${JSON.stringify(reset)}`);
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : 'Matched by +1 number, shown as •••-0190, busy refused, 2 lines (stale one ignored), action marker, Reset-only footer, summary, Reset after the end told the switchboard' };
+  }],
+
+  ['Reset during a call', async (w, sent) => {
+    const before = JSON.stringify(w.Workshop.snapshot().cards);
+    await ring(w, { conversationId: 'c3', direction: 'inbound', number: '(407) 555-0190' });
+    await tell(w, 'call-answered', { conversationId: 'c3' });
+    // Something the agent did mid-call: a booking on the planner.
+    w.Workshop.apply({ changes: [{ kind: 'appointment', id: 'live1', res: 'Megan Livermore', bay: 'Bay 1', from: [FRIDAY, 13], to: [FRIDAY, 14], hrs: 1, l1: 'ABC D12', l2: 'Test' }] });
+    const changed = JSON.stringify(w.Workshop.snapshot().cards) !== before;
+    const reset = await pressReset(w, sent);
+    const restored = JSON.stringify(w.Workshop.snapshot().cards) === before;
+    await tell(w, 'call-line', { conversationId: 'c3', speaker: 'agent', text: 'Still there?' });
+    const s = w.Call.state();
+    const ok = changed && restored && reset && reset.data.conversationId === 'c3' && reset.data.wasOn === true && s.status === 'idle' && !s.entries.length && w.App.view() === 'planner';
+    return { ok, got: `Booking ${changed ? 'added' : 'NOT ADDED'} then ${restored ? 'removed' : 'STILL THERE'}; told switchboard ${reset ? `wasOn ${reset.data.wasOn}` : 'NOTHING'}; later line ${s.entries.length ? 'SHOWN' : 'ignored'}; back on ${w.App.view()}` };
+  }],
+
+  ['A new caller who hangs up while it rings', async (w) => {
+    const summaries = w.document.querySelectorAll('.call-sum').length;
+    const r = (await ring(w, { conversationId: 'c4', direction: 'inbound', number: '+13215550000' })).result;
+    const card = shown(w, '#call-ring');
+    await tell(w, 'call-ended', { conversationId: 'c4', reason: 'hangup' });
+    await new Promise((res) => setTimeout(res, 400));
+    const ok = r.accepted && r.caller === null && card.includes('•••-0000') && card.includes('not a customer yet')
+      && !w.document.getElementById('call-ring') && w.Call.state().status === 'ended' && w.document.querySelectorAll('.call-sum').length === summaries;
+    return { ok, got: `Reply caller ${JSON.stringify(r.caller)}; card "${card}"; then ${w.document.getElementById('call-ring') ? 'CARD STILL UP' : 'card gone'}, no summary` };
+  }],
+];
 
 /* ---------- US conventions ---------- */
 

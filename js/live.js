@@ -1,0 +1,194 @@
+/*
+ * Live mode: the prototype tab's side of the switchboard (switchboard/lib/tab.js).
+ *
+ * It only turns on when the page is opened from the link `npm start` prints, which
+ * carries the tab key after # (http://localhost:8787/#key=…). Otherwise it does nothing,
+ * and the prototype works exactly as it always has.
+ *
+ * Once connected:
+ *   - The switchboard says hello with the real people from switchboard/people.json, and
+ *     each takes over a story role: the caller plays Mr. Patel, the swap customer plays
+ *     Ms. Hughes. Without people.json, the invented customers stay.
+ *   - A "Live" marker shows in the top bar.
+ *   - Calls arrive as messages and drive Call.startLive(), so the screens show a real
+ *     call exactly as they show a scripted one.
+ *
+ * Messages are JSON, as in switchboard/lib/tab.js:
+ *   switchboard → tab  hello                    { people }
+ *                      request call-ringing     { conversationId, direction, number?, role?, kind? }
+ *                                               → { accepted: true, caller } or { accepted: false, reason }
+ *                      event   call-answered    { conversationId }
+ *                      event   call-line        { conversationId, speaker: 'agent' | 'customer', text }
+ *                      event   call-ended       { conversationId, reason? }
+ *   tab → switchboard  event   call-reset       { conversationId, wasOn }  the advisor pressed Reset
+ */
+window.Live = (function () {
+  'use strict';
+
+  const KEY_STORE = 'aftersales-tab-key';
+  const S = { ws: null, state: 'off', people: null, cast: false, call: null, conversationId: null, retry: 0 };
+  const watchers = [];
+
+  /* ---------- the key and the connection ---------- */
+
+  /**
+   * The tab key from the link, then moved out of the address bar so it isn't on the
+   * projector. It's kept for this browser tab only, so a reload stays live.
+   */
+  function readKey() {
+    if (!/^https?:$/.test(location.protocol)) return null;
+    const m = /[#&]key=([^&]+)/.exec(location.hash);
+    if (m) {
+      const key = decodeURIComponent(m[1]);
+      try { sessionStorage.setItem(KEY_STORE, key); } catch (e) { /* private mode: live until reload */ }
+      history.replaceState(null, '', location.pathname + location.search);
+      return key;
+    }
+    try { return sessionStorage.getItem(KEY_STORE); } catch (e) { return null; }
+  }
+
+  const MARKS = {
+    connecting: ['Connecting', 'Connecting to the switchboard'],
+    on: ['Live', 'Connected to the switchboard: real calls show here'],
+    lost: ['Offline', "Can't reach the switchboard, or the link's key is wrong. Trying again."],
+    replaced: ['Live in another tab', 'A newer tab connected to the switchboard. Reload this one to take it back.'],
+  };
+
+  /** The marker in the top bar, before the location. */
+  function mark(state) {
+    S.state = state;
+    let el = document.getElementById('live-link');
+    if (!el) {
+      el = document.createElement('span');
+      el.id = 'live-link';
+      el.setAttribute('role', 'status');
+      const loc = document.querySelector('.topbar .loc');
+      loc.parentNode.insertBefore(el, loc);
+    }
+    el.className = `live-link ${state}`;
+    el.textContent = MARKS[state][0];
+    el.title = MARKS[state][1];
+  }
+
+  function connect(key) {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/tab?key=${encodeURIComponent(key)}`);
+    S.ws = ws;
+    ws.onmessage = (e) => {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch (err) { return; }
+      receive(msg);
+    };
+    ws.onclose = (e) => {
+      if (S.ws !== ws) return;
+      S.ws = null;
+      // 4000: a newer tab took over. Two tabs taking turns would drop calls, so stop.
+      if (e.code === 4000) { mark('replaced'); return; }
+      mark('lost');
+      setTimeout(() => connect(key), Math.min(10000, 1000 * 2 ** S.retry++));
+    };
+    ws.onopen = () => { S.retry = 0; };
+  }
+
+  function send(msg) {
+    watchers.forEach((fn) => fn(msg));
+    if (S.ws && S.ws.readyState === WebSocket.OPEN) S.ws.send(JSON.stringify(msg));
+  }
+
+  /* ---------- story roles ---------- */
+
+  /** The real people take over their story roles, once per page load. */
+  function hello(people) {
+    S.people = people;
+    mark('on');
+    if (S.cast) return;
+    S.cast = true;
+    if (!people) return;
+    ['caller', 'swap'].forEach((role) => {
+      const p = people[role];
+      if (!p) return;
+      const before = window.Vehicles.castRole(role, p);
+      if (before) window.Workshop.recastCustomer(before, { name: p.name, title: p.title, phone: p.phone, reg: p.car.plate, make: p.car.make, model: p.car.model });
+    });
+    if (window.App.view() === 'planner') window.App.showPlanner();
+  }
+
+  /* ---------- calls ---------- */
+
+  const mine = (d) => !!S.call && d.conversationId === S.conversationId;
+
+  /** The advisor pressed Reset: the switchboard ends the call if it's still on. */
+  function reset(conversationId, wasOn) {
+    if (S.conversationId === conversationId) { S.call = null; S.conversationId = null; }
+    send({ type: 'event', event: 'call-reset', data: { conversationId, wasOn } });
+  }
+
+  const REQUESTS = {
+    /**
+     * A call is starting. Who it's with comes from the role (an outgoing call) or the
+     * number (an incoming one). The reply tells the agent who it's talking to.
+     */
+    'call-ringing'({ conversationId, direction = 'inbound', number, role, kind }) {
+      if (window.Call.live()) return { accepted: false, reason: 'busy' };
+      const known = role ? window.Vehicles.byRole(role) : window.Vehicles.lookupCaller(number);
+      const caller = known || { name: 'New caller', title: 'Caller', phone: number || '', shownPhone: number ? window.Vehicles.masked(number) : 'Unknown number', unknown: true };
+      const handle = window.Call.startLive({
+        caller, direction, kind: kind || (direction === 'inbound' ? 'inbound' : role),
+        onReset: (wasOn) => reset(conversationId, wasOn),
+      });
+      if (!handle) return { accepted: false, reason: 'busy' };
+      S.call = handle;
+      S.conversationId = conversationId;
+      const car = known && known.car;
+      return {
+        accepted: true,
+        caller: known ? { name: known.name, title: known.title, car: car ? { plate: car.reg, make: car.make, model: car.model, year: car.modelYear } : null } : null,
+      };
+    },
+  };
+
+  const EVENTS = {
+    'call-answered': (d) => { if (mine(d)) S.call.answer(); },
+    'call-line': (d) => { if (mine(d)) S.call.line(d.speaker === 'agent' ? 'agent' : 'customer', String(d.text || '').trim()); },
+    'call-ended': (d) => { if (mine(d)) { S.call.end(); S.call = null; } },
+  };
+
+  /** One message from the switchboard. Resolves with the reply it sent, if any. */
+  async function receive(msg) {
+    if (msg.type === 'hello') { hello(msg.people); return null; }
+    if (msg.type === 'event') {
+      const fn = EVENTS[msg.event];
+      if (fn) fn(msg.data || {});
+      return null;
+    }
+    if (msg.type !== 'request') return null;
+    let reply;
+    try {
+      const fn = REQUESTS[msg.method];
+      if (!fn) throw new Error(`The tab doesn't handle "${msg.method}".`);
+      reply = { type: 'reply', id: msg.id, result: await fn(msg.params || {}) };
+    } catch (err) {
+      reply = { type: 'reply', id: msg.id, error: { message: err.message } };
+    }
+    send(reply);
+    return reply;
+  }
+
+  function begin() {
+    const key = readKey();
+    if (!key || S.ws) return;
+    mark('connecting');
+    connect(key);
+  }
+  begin();
+  // Pasting the link into a tab that already shows the prototype only changes the part
+  // after #, which doesn't reload the page.
+  window.addEventListener('hashchange', () => { if (/[#&]key=/.test(location.hash)) begin(); });
+
+  return {
+    receive, send,
+    state: () => S.state,
+    current: () => S.call,
+    /** Tests: see every message the tab sends. */
+    watch: (fn) => watchers.push(fn),
+  };
+})();

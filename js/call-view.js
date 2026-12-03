@@ -19,15 +19,19 @@ window.CallView = (function () {
 
   /* ---------- the incoming-call card ---------- */
 
+  // A real person's number shows only its last four digits.
+  const phoneOf = (c) => c.shownPhone || c.phone;
+
   function ringHtml(caller, answering) {
     const car = caller.car;
     const out = st().direction === 'outbound';
-    const carLine = car ? `<div class="ring-car"><span class="plate">${esc(car.reg)}</span>${esc(car.registered.slice(0, 4))} ${esc(car.make)} ${esc(car.model)}${out ? '' : ` · last in ${esc(window.L.monthName(car.visits[car.visits.length - 1][0]))}`}</div>` : '';
+    const carLine = car ? `<div class="ring-car"><span class="plate">${esc(car.reg)}</span>${esc(car.modelYear)} ${esc(car.make)} ${esc(car.model)}${out ? '' : ` · last in ${esc(window.L.monthName(car.visits[car.visits.length - 1][0]))}`}</div>` : '';
     if (out) {
-      return `<div class="ring-top"><span class="ring-ic out">${ic('phone')}</span><div><b>Calling ${esc(caller.name)}</b><span>${esc(caller.phone)} · outgoing, approved by you</span></div></div>
+      return `<div class="ring-top"><span class="ring-ic out">${ic('phone')}</span><div><b>Calling ${esc(caller.name)}</b><span>${esc(phoneOf(caller))} · outgoing, approved by you</span></div></div>
         ${carLine}<div class="ring-acts"><span class="ring-agent on">${ic('spark', 'sm')} The AI agent is calling…</span></div>`;
     }
-    return `<div class="ring-top"><span class="ring-ic">${ic('phone')}</span><div><b>Incoming call</b><span>${esc(caller.phone)} · matched to ${esc(caller.name)}</span></div></div>
+    const matched = caller.unknown ? 'not a customer yet' : `matched to ${esc(caller.name)}`;
+    return `<div class="ring-top"><span class="ring-ic">${ic('phone')}</span><div><b>Incoming call</b><span>${esc(phoneOf(caller))} · ${matched}</span></div></div>
       ${carLine}
       <div class="ring-acts"><span class="ring-agent ${answering ? 'on' : ''}">${answering ? `${ic('spark', 'sm')} AI agent answering…` : 'Ringing…'}</span><button class="btn s" data-a="call-take">Take the call myself</button></div>`;
   }
@@ -76,14 +80,25 @@ window.CallView = (function () {
     return `<span class="live">${s.status === 'ringing' ? 'Ringing' : 'Live'}</span>`;
   }
 
+  function scriptFooter() {
+    const s = st();
+    return `<div class="call-f"><button class="btn s" data-a="call-pause" ${s.status === 'ended' ? 'disabled' : ''}>${ic(s.paused ? 'play' : 'pause', 'sm')} ${s.paused ? 'Resume' : 'Pause'}</button><button class="btn s" data-a="call-restart">${ic('restart', 'sm')} Restart</button><span class="sp"></span><span class="muted">Simulated call. No sound.</span></div>`;
+  }
+
+  /** A real call can't be paused or replayed. Reset puts the schedule back as it was before it. */
+  function liveFooter() {
+    const on = st().status !== 'ended';
+    return `<div class="call-f"><button class="btn s" data-a="call-restart" title="${on ? 'End the call and put everything back as it was before it' : 'Put everything back as it was before the call'}">${ic('restart', 'sm')} Reset</button><span class="sp"></span><span class="muted">Live call</span></div>`;
+  }
+
   function render(mount) {
     const s = st();
     const c = s.caller;
     if (!c) { mount.innerHTML = '<div class="call-v"><p class="call-none">No call yet. Click <b>Simulate incoming call</b> in AI Assistance.</p></div>'; return; }
     mount.innerHTML = `<div class="call-v">
-      <div class="call-h">${statusBadge()}<b>${esc(c.name)}</b><span class="muted">${esc(c.phone)} · <span data-call-timer>${Call.clock(Call.elapsed())}</span></span><span class="sp"></span><span class="call-by">${ic('spark', 'sm')} ${s.direction === 'outbound' ? 'Outgoing call by the AI agent' : 'Handled by the AI agent'}</span></div>
+      <div class="call-h">${statusBadge()}<b>${esc(c.name)}</b><span class="muted">${esc(phoneOf(c))} · <span data-call-timer>${Call.clock(Call.elapsed())}</span></span><span class="sp"></span><span class="call-by">${ic('spark', 'sm')} ${s.direction === 'outbound' ? 'Outgoing call by the AI agent' : 'Handled by the AI agent'}</span></div>
       <div class="call-tx" id="call-tx" aria-live="polite">${s.entries.map(entryHtml).join('')}<div class="tx-tail">${speakingHtml()}</div></div>
-      <div class="call-f"><button class="btn s" data-a="call-pause" ${s.status === 'ended' ? 'disabled' : ''}>${ic(s.paused ? 'play' : 'pause', 'sm')} ${s.paused ? 'Resume' : 'Pause'}</button><button class="btn s" data-a="call-restart">${ic('restart', 'sm')} Restart</button><span class="sp"></span><span class="muted">Simulated call. No sound.</span></div>
+      ${s.mode === 'live' ? liveFooter() : scriptFooter()}
     </div>`;
     scrollDown(true);
   }
@@ -177,6 +192,7 @@ window.CallView = (function () {
   Call.on('paused', () => { if (onCall()) render(main()); sync(); });
   Call.on('reset', () => { hideRing(); stripGone = false; sync(); });
   Call.on('ended', () => {
+    hideRing(); // A call that's never answered ends while it's still ringing.
     if (onCall()) render(main());
     sync();
     clearTimeout(stripTimer);

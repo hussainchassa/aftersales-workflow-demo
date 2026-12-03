@@ -140,10 +140,13 @@ window.Vehicles = (function () {
 
   const norm = (reg) => String(reg || '').toUpperCase().replace(/\s+/g, '');
 
-  /** The car for a license plate, ignoring spaces and case, or null. */
+  /**
+   * The car for a license plate, ignoring spaces and case, or null. modelYear is for
+   * showing: a real person's car keeps its story car's dates, so the history still works.
+   */
   function lookup(reg) {
     const key = Object.keys(CARS).find((k) => norm(k) === norm(reg));
-    return key ? Object.assign({ reg: key }, CARS[key]) : null;
+    return key ? Object.assign({ reg: key, modelYear: String(CARS[key].year || CARS[key].registered.slice(0, 4)) }, CARS[key]) : null;
   }
 
   /** Last recorded mileage plus average daily miles since, to the nearest 100. */
@@ -155,19 +158,48 @@ window.Vehicles = (function () {
 
   // Customers the phone system can match a caller to. Invented, for the call demo.
   // 555-0100 to 555-0199 numbers are reserved for fiction, so none can ring a real person.
+  // role: the part each plays in a call story, which a real person can take over in live mode.
   const CUSTOMERS = [
-    { name: 'Mr. R. Patel', title: 'Mr. Patel', phone: '(407) 555-0123', reg: 'LKW T47' },
-    { name: 'Ms. P. Hughes', title: 'Ms. Hughes', phone: '(407) 555-0145', reg: 'GYN B21' },
-    { name: 'Ms. K. Shaw', title: 'Ms. Shaw', phone: '(407) 555-0178', reg: 'FDK L70' },
+    { role: 'caller', name: 'Mr. R. Patel', title: 'Mr. Patel', phone: '(407) 555-0123', reg: 'LKW T47' },
+    { role: 'swap', name: 'Ms. P. Hughes', title: 'Ms. Hughes', phone: '(407) 555-0145', reg: 'GYN B21' },
+    { role: 'approval', name: 'Ms. K. Shaw', title: 'Ms. Shaw', phone: '(407) 555-0178', reg: 'FDK L70' },
     { name: 'Mr. D. Okafor', title: 'Mr. Okafor', phone: '(407) 555-0132', reg: 'KSV R23' },
   ];
 
+  /** A phone number's digits, without the US country code, so +1 407… matches (407) …. */
+  const digits = (s) => String(s || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+
+  /** A number with only its last four digits showing, for the screen. */
+  const masked = (s) => `(•••) •••-${digits(s).slice(-4)}`;
+
   /** The customer and their car for a caller's number, or null. */
   function lookupCaller(number) {
-    const digits = (s) => String(s || '').replace(/\D/g, '');
-    const c = CUSTOMERS.find((x) => digits(x.phone) === digits(number));
+    const c = digits(number) && CUSTOMERS.find((x) => digits(x.phone) === digits(number));
     return c ? Object.assign({}, c, { car: lookup(c.reg) }) : null;
   }
 
-  return { ITEMS, COVERS, lookup, lookupCaller, estimateMileage, regs: () => Object.keys(CARS) };
+  /** Whoever plays a story role ('caller', 'swap' or 'approval'), with their car. */
+  function byRole(role) {
+    const c = CUSTOMERS.find((x) => x.role === role);
+    return c ? Object.assign({}, c, { car: lookup(c.reg) }) : null;
+  }
+
+  /**
+   * Live mode: a real person takes over a story role. Their car gets the story car's
+   * service history and due items, so the story plays the same; only the name, number,
+   * plate, make, model and year change. On screen, their number shows its last four
+   * digits only. Returns who had the role before, so their planner cards can follow.
+   */
+  function castRole(role, person) {
+    const c = CUSTOMERS.find((x) => x.role === role);
+    if (!c || !person) return null;
+    const before = { name: c.name, title: c.title, phone: c.phone, reg: c.reg };
+    const car = person.car;
+    const story = JSON.parse(JSON.stringify(CARS[c.reg]));
+    CARS[car.plate] = Object.assign(story, { make: car.make, model: car.model, year: car.year || null, cast: true });
+    Object.assign(c, { name: person.name, title: person.title, phone: person.phone, shownPhone: masked(person.phone), reg: car.plate });
+    return before;
+  }
+
+  return { ITEMS, COVERS, lookup, lookupCaller, byRole, castRole, masked, estimateMileage, regs: () => Object.keys(CARS) };
 })();

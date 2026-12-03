@@ -1,8 +1,8 @@
 /*
  * A customer call handled by an AI agent, for the demo. The screens only listen to
  * call events (ringing, answered, line, action, ended), so they can't tell whether a
- * script or a live call is behind them. Today a script plays the call in real time;
- * a voice provider adapter could emit the same events from a live call instead.
+ * script or a live call is behind them. A script plays the call in real time; in live
+ * mode, startLive() gives js/live.js a handle that emits the same events from a real call.
  *
  * The agent's tools drive the copilot's real booking flow, and what the agent says is
  * filled from what those tools return, so the call never contradicts the screen.
@@ -12,9 +12,10 @@ window.Call = (function () {
 
   const AS = window.AS;
   const R = () => window.Optimiser.rules;
-  const CALLER = '(407) 555-0123';
   // Demo pacing, in milliseconds unless noted. Raise CPS to make the transcript type faster.
   const PACE = {
+    liveCPS: 15, // A live agent line types out at about the speed it's spoken.
+    liveHeard: 350, // A live caller's line arrives once they've finished, so it shows almost at once.
     CPS: 28, // Characters a second each line types out at. Natural speech is about 14; this is brisk for a demo.
     minLine: 500, // Shortest time any line takes.
     afterLine: 200, // Gap after a line before the next step.
@@ -33,8 +34,9 @@ window.Call = (function () {
 
   /* ---------- state ---------- */
 
+  // mode: 'script' for a played call, 'live' for a real one.
   const S = {
-    status: 'idle', caller: null, entries: [], speaking: null, startedAt: 0, endedAt: 0,
+    status: 'idle', mode: 'script', caller: null, entries: [], speaking: null, startedAt: 0, endedAt: 0,
     paused: false, pausedAt: 0, pausedTotal: 0, speed: 1, run: 0, snapshot: null, ctx: null,
   };
 
@@ -228,7 +230,7 @@ window.Call = (function () {
   function script(caller) {
     const car = caller.car;
     const friday = nextFriday(snap().today);
-    const details = { customer: caller.name, phone: caller.phone, reg: car.reg, type: 'Major service', date: friday, window: '8', dayName: 'Friday' };
+    const details = { customer: caller.name, phone: caller.shownPhone || caller.phone, reg: car.reg, type: 'Major service', date: friday, window: '8', dayName: 'Friday' };
     S.ctx.details = details;
     S.ctx.wantHour = 8;
     return [
@@ -369,7 +371,7 @@ window.Call = (function () {
 
   /** Plays one call, inbound or outbound, through the same events and screens. */
   async function play(run, caller, direction, steps) {
-    Object.assign(S, { status: 'ringing', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller });
+    Object.assign(S, { status: 'ringing', mode: 'script', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller });
     emit('ringing', caller);
     await sleep(direction === 'outbound' ? PACE.ringOut : PACE.ringIn, run);
     S.status = 'live';
@@ -391,10 +393,11 @@ window.Call = (function () {
 
   /**
    * Each call is a "story" Restart can replay: the schedule, parts and repair orders as they
-   * were when it began, where its copilot messages start, and how to play it again.
+   * were when it began, where its copilot messages start, and how to play it again. A live
+   * call has nothing to replay, only onReset, to tell the switchboard.
    */
-  function beginStory(replay) {
-    S.story = { snapshot: window.Workshop.saveState(), mark: C().messageCount(), replay };
+  function beginStory(replay, onReset) {
+    S.story = { snapshot: window.Workshop.saveState(), mark: C().messageCount(), replay, onReset };
   }
 
   /** Runs a call, turning a crash into an ended call and a restart into a quiet stop. */
@@ -449,13 +452,89 @@ window.Call = (function () {
     });
   }
 
+  /**
+   * A live call, driven by js/live.js from the switchboard's messages instead of a script.
+   * Returns a handle, or null if a call is already on. Everything it does goes through the
+   * same events as a played call, so the screens can't tell the difference.
+   *   caller:    { name, title, phone, shownPhone?, car? }
+   *   direction: 'inbound' or 'outbound'
+   *   kind:      'inbound', 'swap' or 'approval', for the summary
+   *   onReset:   called if the advisor presses Reset, with true if the call was still on
+   */
+  function startLive({ caller, direction, kind, onReset }) {
+    if (S.status === 'ringing' || S.status === 'live') return null;
+    const run = ++S.run;
+    S.speed = 1;
+    beginStory(null, onReset);
+    S.ctx = { kind, chosen: [], offer: [] };
+    Object.assign(S, { status: 'ringing', mode: 'live', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller });
+    emit('ringing', caller);
+    // A handle outlives its call: after a Reset or a newer call, it does nothing.
+    const mine = () => run === S.run;
+    const on = () => mine() && (S.status === 'ringing' || S.status === 'live');
+    const handle = {
+      ctx: S.ctx,
+      answer() {
+        if (!mine() || S.status !== 'ringing') return;
+        S.status = 'live';
+        S.startedAt = now();
+        emit('answered', caller);
+        C().agentBegin(caller.name);
+      },
+      /** A finished line from the call. The agent's types out at speaking pace. */
+      line(speaker, text) {
+        if (!on() || !text) return null;
+        handle.answer();
+        const ms = speaker === 'agent' ? Math.max(PACE.minLine, (text.length / PACE.liveCPS) * 1000) : PACE.liveHeard;
+        const entry = { kind: 'line', speaker, text, ms, at: elapsed() };
+        S.entries.push(entry);
+        emit('line', entry);
+        return entry;
+      },
+      /** A tool starting: "Finding a technician…". Returns the marker, for done(). */
+      action(tool, working) {
+        if (!on()) return null;
+        handle.answer();
+        const entry = { kind: 'action', tool, note: `${working}…`, done: false, at: elapsed() };
+        S.entries.push(entry);
+        emit('action', entry);
+        return entry;
+      },
+      /** The tool finished: the marker shows what happened. */
+      done(entry, note) {
+        if (!mine() || !entry) return;
+        entry.done = true;
+        entry.note = note || entry.note;
+        emit('update', entry);
+      },
+      /** The call ended, from either side. sum: { title, lines }, or the usual summary. */
+      end(sum) {
+        if (!on()) return;
+        const answered = S.status === 'live';
+        S.status = 'ended';
+        S.endedAt = now();
+        if (!answered) S.startedAt = S.endedAt;
+        let s = sum;
+        if (!s) {
+          try { s = summary(); } catch (err) { s = { title: `The call with ${caller.name} ended.`, lines: [`Call length ${clock(elapsed())}, handled by the AI agent`] }; }
+        }
+        if (answered) {
+          C().agentEnd(`The AI agent finished the call with ${caller.name}.`);
+          C().callSummary(s.title, s.lines);
+        }
+        emit('ended', s);
+      },
+    };
+    return handle;
+  }
+
   /** Starts the simulated call. Resolves when it ends, or when it's restarted. */
   async function start(opts) {
     if (S.status === 'ringing' || S.status === 'live') return null;
     const run = ++S.run;
     S.speed = (opts && opts.speed) || 1;
     beginStory((o) => start(o));
-    const caller = window.Vehicles.lookupCaller(CALLER);
+    const caller = window.Vehicles.byRole('caller');
     S.ctx = { kind: 'inbound', chosen: [], offer: [] };
     return guarded(async () => {
       const sum = await play(run, caller, 'inbound', () => script(caller));
@@ -466,6 +545,7 @@ window.Call = (function () {
   }
 
   function togglePause() {
+    if (S.mode === 'live') return; // A real call can't be paused.
     if (S.status !== 'live' && S.status !== 'ringing') return;
     if (S.paused) { S.pausedTotal += now() - S.pausedAt; S.paused = false; } else { S.paused = true; S.pausedAt = now(); }
     emit('paused', S.paused);
@@ -474,23 +554,33 @@ window.Call = (function () {
   /**
    * Replays the call on screen: puts the schedule, parts and repair orders back as they were
    * when it began, removes only this call's copilot messages, and plays it again.
+   * A live call is Reset instead: the same, without the replay, and the switchboard is told
+   * so it can end the call if it's still on.
    */
   async function restart() {
     if (!S.story) return start();
     const story = S.story;
+    const wasOn = S.status === 'ringing' || S.status === 'live';
     S.run++;
     S.paused = false;
     for (let i = 0; i < 100 && C().busy(); i++) await new Promise((r) => setTimeout(r, 50));
     window.Workshop.restoreState(story.snapshot);
     C().truncate(story.mark);
     S.status = 'idle';
+    if (!story.replay) {
+      Object.assign(S, { story: null, caller: null, entries: [], speaking: null, startedAt: 0, endedAt: 0 });
+      emit('reset');
+      window.App.showPlanner();
+      if (story.onReset) story.onReset(wasOn);
+      return null;
+    }
     emit('reset');
     window.App.showPlanner();
     return story.replay({ speed: S.speed });
   }
 
   return {
-    on, emit, start, startOutbound, startApproval, restart, togglePause, elapsed, clock,
+    on, emit, start, startOutbound, startApproval, startLive, restart, togglePause, elapsed, clock,
     state: () => S, live: () => S.status === 'ringing' || S.status === 'live',
   };
 })();

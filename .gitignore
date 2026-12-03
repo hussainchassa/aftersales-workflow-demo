@@ -1,1 +1,6 @@
 .superpowers/
+
+# The switchboard's secrets and private people never go in the public repo.
+switchboard/.env
+switchboard/people.json
+switchboard/node_modules/

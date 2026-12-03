@@ -663,7 +663,7 @@ window.Copilot = (function () {
         ${field('reg', 'License plate', 'e.g. LKW T47', 'plate-in')}
         ${field('vehicle', 'Make and model', 'e.g. Jaguar E-Pace')}
       </div>
-      <div class="fold ${car ? 'on' : ''}"><div><div class="bk-match">${ic('check', 'sm')}<span>${car ? `${esc(car.registered.slice(0, 4))} ${esc(car.make)} ${esc(car.model)}, history found` : ''}</span></div></div></div>
+      <div class="fold ${car ? 'on' : ''}"><div><div class="bk-match">${ic('check', 'sm')}<span>${car ? `${esc(car.modelYear)} ${esc(car.make)} ${esc(car.model)}, history found` : ''}</span></div></div></div>
       <div class="bk-f"><span>Job</span><div class="bk-types" role="group" aria-label="Job type">${window.Matching.TYPES.map((t) => `<button class="qchip" data-a="bk-type" data-m="${m.id}" data-v="${esc(t.id)}" aria-pressed="${f.type === t.id}">${esc(t.id)}</button>`).join('')}</div></div>
       <div class="fold ${m.error ? 'on' : ''}"><div><div class="sm bk-err">${ic('alert', 'sm')}<span>${esc(m.error)}</span></div></div></div>
       <div class="bk-grid">
@@ -706,7 +706,7 @@ window.Copilot = (function () {
     if (!ex.car) return `<div class="ccard bx"><div class="sm">No history for ${esc(ex.reg || 'this car')}, so I can't suggest extras.</div>${go ? `<div class="c-acts">${go}</div>` : ''}</div>`;
     const car = ex.car;
     const [lastDate, lastMiles] = ex.lastVisit;
-    const head = `<div class="bx-car"><div><b>${esc(car.registered.slice(0, 4))} ${esc(car.make)} ${esc(car.model)}</b><span>Last in ${esc(window.L.dateMedium(lastDate))} at ${window.L.number(lastMiles)} miles</span></div>
+    const head = `<div class="bx-car"><div><b>${esc(car.modelYear)} ${esc(car.make)} ${esc(car.model)}</b><span>Last in ${esc(window.L.dateMedium(lastDate))} at ${window.L.number(lastMiles)} miles</span></div>
       <label class="bx-miles"><span>${ex.estimated ? 'Estimated' : 'Mileage'}</span>${m.done ? `<b>${ex.estimated ? '~' : ''}${ex.mileage.toLocaleString('en-US')}</b>` : `<input data-bx="mileage" data-m="${m.id}" value="${ex.mileage}" inputmode="numeric" aria-label="Current mileage">`}</label></div>`;
     const offer = ex.items;
     if (!offer.length && !ex.unavailable.length) {
