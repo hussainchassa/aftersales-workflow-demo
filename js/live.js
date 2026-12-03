@@ -12,6 +12,8 @@
  *   - A "Live" marker shows in the top bar.
  *   - Calls arrive as messages and drive Call.startLive(), so the screens show a real
  *     call exactly as they show a scripted one.
+ *   - A conversation started from the ElevenLabs dashboard rings nothing, so its first
+ *     find_customer starts the call on screen (dashboardCall).
  *
  * Messages are JSON, as in switchboard/lib/tab.js:
  *   switchboard → tab  hello                    { people }
@@ -123,35 +125,58 @@ window.Live = (function () {
     send({ type: 'event', event: 'call-reset', data: { conversationId, wasOn } });
   }
 
+  /**
+   * A call is starting. Who it's with comes from the role (an outgoing call) or the
+   * number (an incoming one). The reply tells the agent who it's talking to.
+   */
+  function ring({ conversationId, direction = 'inbound', number, role, kind, endable }) {
+    if (window.Call.live()) return { accepted: false, reason: 'busy' };
+    const known = role ? window.Vehicles.byRole(role) : window.Vehicles.lookupCaller(number);
+    const caller = known || { name: 'New caller', title: 'Caller', phone: number || '', shownPhone: number ? window.Vehicles.masked(number) : 'Unknown number', unknown: true };
+    const handle = window.Call.startLive({
+      caller, direction, kind: kind || (direction === 'inbound' ? 'inbound' : role), endable,
+      onReset: (wasOn) => reset(conversationId, wasOn),
+    });
+    if (!handle) return { accepted: false, reason: 'busy' };
+    S.call = handle;
+    S.conversationId = conversationId;
+    const car = known && known.car;
+    return {
+      accepted: true,
+      caller: known ? { name: known.name, title: known.title, car: car ? { plate: car.reg, make: car.make, model: car.model, year: car.modelYear } : null } : null,
+    };
+  }
+
+  /**
+   * A conversation from the ElevenLabs dashboard, or the MCP Inspector. Neither goes through
+   * the call-start webhook, so nothing rang and nobody knows who's calling. find_customer,
+   * always the agent's first tool, starts the call as the story's caller. A dashboard call
+   * still on screen ends first, so each conversation starts afresh. The dashboard doesn't say
+   * when its call ends, so the call view offers End call.
+   */
+  let dashboardCalls = 0;
+  const fromDashboard = () => /^dashboard-/.test(S.conversationId || '');
+  function dashboardCall() {
+    if (S.call && S.call.on() && fromDashboard()) S.call.end();
+    const r = ring({ conversationId: `dashboard-${++dashboardCalls}`, direction: 'inbound', role: 'caller', endable: true });
+    if (!r.accepted) throw new Error("The advisor's screen is busy with another call. Tell the caller the service team will call them back, and end the call politely.");
+    S.call.answer();
+  }
+
   const REQUESTS = {
-    /**
-     * A call is starting. Who it's with comes from the role (an outgoing call) or the
-     * number (an incoming one). The reply tells the agent who it's talking to.
-     */
-    'call-ringing'({ conversationId, direction = 'inbound', number, role, kind }) {
-      if (window.Call.live()) return { accepted: false, reason: 'busy' };
-      const known = role ? window.Vehicles.byRole(role) : window.Vehicles.lookupCaller(number);
-      const caller = known || { name: 'New caller', title: 'Caller', phone: number || '', shownPhone: number ? window.Vehicles.masked(number) : 'Unknown number', unknown: true };
-      const handle = window.Call.startLive({
-        caller, direction, kind: kind || (direction === 'inbound' ? 'inbound' : role),
-        onReset: (wasOn) => reset(conversationId, wasOn),
-      });
-      if (!handle) return { accepted: false, reason: 'busy' };
-      S.call = handle;
-      S.conversationId = conversationId;
-      const car = known && known.car;
-      return {
-        accepted: true,
-        caller: known ? { name: known.name, title: known.title, car: car ? { plate: car.reg, make: car.make, model: car.model, year: car.modelYear } : null } : null,
-      };
-    },
+    'call-ringing': ({ endable, ...params }) => ring(params),
 
     /**
      * One of the agent's tools, relayed from an MCP endpoint. The result is what the agent
-     * hears. With no conversationId (the MCP Inspector, with no phone), the call on screen.
+     * hears. With no conversationId, the call came from the dashboard (dashboardCall), and
+     * the tools use the call on screen.
      */
     async tool({ conversationId, name, args }) {
-      if (!S.call || (conversationId && conversationId !== S.conversationId)) throw new Error("That call isn't on screen any more. End the call politely.");
+      if (!conversationId && name === 'find_customer') dashboardCall();
+      if (!S.call || !S.call.on() || (conversationId && conversationId !== S.conversationId)) {
+        const incoming = window.LiveTools.names('inbound').includes(name);
+        throw new Error(!conversationId && incoming ? "Call find_customer first to see who's calling." : "That call isn't on screen any more. End the call politely.");
+      }
       try {
         return await window.LiveTools.run(S.call, name, args || {});
       } catch (err) {

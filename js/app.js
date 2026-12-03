@@ -313,6 +313,7 @@ window.App = (function () {
     'call-open': showCall,
     'call-pause': () => window.Call.togglePause(),
     'call-restart': () => window.Call.restart(),
+    'call-end': () => window.Call.hangUp(),
     'call-take': () => toast('Not part of this prototype'),
     'ro-expand': () => { window.RepairOrderView.toggleWip(); showRoProgress(); },
     'ro-open': (el) => showRo(el.dataset.v),

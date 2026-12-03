@@ -478,14 +478,16 @@ window.Call = (function () {
    *   kind:      'inbound', 'swap' or 'approval': which tools the call can use, and its summary
    *   context:   what the call is about: { swap } for a swap call, { ro, finding, price } for an approval
    *   onReset:   called if the advisor presses Reset, with true if the call was still on
+   *   endable:   the call view offers End call, for calls whose end nobody tells us about
+   *              (the ElevenLabs dashboard's)
    */
-  function startLive({ caller, direction, kind, context, onReset }) {
+  function startLive({ caller, direction, kind, context, onReset, endable }) {
     if (S.status === 'ringing' || S.status === 'live') return null;
     const run = ++S.run;
     S.speed = 1;
     beginStory(null, onReset);
     S.ctx = Object.assign({ kind, chosen: [], offer: [] }, context);
-    Object.assign(S, { status: 'ringing', mode: 'live', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller });
+    Object.assign(S, { status: 'ringing', mode: 'live', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller, endable: !!endable });
     emit('ringing', caller);
     // A handle outlives its call: after a Reset or a newer call, it does nothing.
     const mine = () => run === S.run;
@@ -553,7 +555,13 @@ window.Call = (function () {
         if (answered) afterCall(S.ctx, caller).catch((err) => console.error(err));
       },
     };
+    S.hangUp = endable ? () => handle.end() : null;
     return handle;
+  }
+
+  /** End call, on a call that offers it: ends it as if the caller hung up. */
+  function hangUp() {
+    if (S.mode === 'live' && S.endable && S.hangUp) S.hangUp();
   }
 
   /** Starts the simulated call. Resolves when it ends, or when it's restarted. */
@@ -608,7 +616,7 @@ window.Call = (function () {
   }
 
   return {
-    on, emit, start, startOutbound, startApproval, startLive, restart, togglePause, elapsed, clock,
+    on, emit, start, startOutbound, startApproval, startLive, hangUp, restart, togglePause, elapsed, clock,
     state: () => S, live: () => S.status === 'ringing' || S.status === 'live',
     // For js/live-tools.js: the same steps and wording the scripts use.
     TOOLS, words: { dayOf, spokenTime, first, spoken, hoursWords, quarterHours, dollars, total },

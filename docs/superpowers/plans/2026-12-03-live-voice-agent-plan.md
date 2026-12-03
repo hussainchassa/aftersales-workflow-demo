@@ -183,6 +183,16 @@ This step proves the riskiest assumption before anything is built on it: that El
   - **The live tab has to stay in front.** With the Browser pane hidden, the browser slowed the tab's timers and `start_booking` took over 10 seconds. The agent was told to offer a callback, and the tab still filled in the booking. On the day, a timeout during `confirm_booking` would book the car while the agent apologizes. This goes on step 10's checklist.
   - **For step 7:** `createSwitchboard()` returns `calls`, where `/call-start` records each agent's conversation id. While it's null, the tab uses the call on screen, which is how the Inspector works with no phone.
 
+## Before 7: calls from the ElevenLabs dashboard
+
+Until there's a phone number, the inbound agent is tried from its page in the ElevenLabs dashboard. This is for building only, not the demo. The design is in `docs/superpowers/specs/2026-12-03-dashboard-test-calls-design.md`.
+
+- **A dashboard conversation skips the call-start webhook,** so the agent's first `find_customer` starts the call on screen, as the story's caller. A dashboard call still on screen ends first.
+- **End call,** on the call view and on the strip over the planner, ends it like a hang-up. The dashboard doesn't say when its call ends.
+- **The inbound agent's prompt, first message and dashboard settings** are in `switchboard/agents/inbound.md`, for Chad to paste in. Step 7's setup command will push the same file.
+- **★ Chad:** make the agent in the dashboard from that file, and attach the "Aftersales inbound" MCP server.
+- **Done when:** a dashboard conversation books Friday with extras, and the screen matches what was said.
+
 ## 7. Incoming calls, end to end
 
 - **The agents:**

@@ -578,6 +578,17 @@ async function incoming(w, number) {
   return h;
 }
 
+/**
+ * A tool call as the switchboard relays one from the ElevenLabs dashboard: with no conversation
+ * id, through the tab's request handler. Resolves with the result, or { error }.
+ */
+async function dashboardTool(w, name, args = {}) {
+  const t0 = performance.now();
+  const r = await w.Live.receive({ type: 'request', id: ++liveId, method: 'tool', params: { name, args } });
+  TOOL_MS.push(performance.now() - t0);
+  return r.error ? { error: r.error.message } : r.result;
+}
+
 /** What a tool did on screen: the planner cards and the copilot's messages, to check nothing changed. */
 const footprint = (w) => JSON.stringify(w.Workshop.snapshot().cards) + w.Copilot.messageCount();
 
@@ -747,6 +758,54 @@ const LIVE_TOOLS = [
     const f = RO.get(71512).findings[0];
     const ok = slot.found && yes.approved && again.already_done && f.status === 'approved' && card && card.from[0] === monday && w.Parts.state().orders.some((o) => /XC40/.test(o.part));
     return { ok, got: `${slot.technician} ${slot.day} at ${slot.time}; ${yes.approved ? 'approved' : `NOT APPROVED ${yes.error || yes.next}`}; card ${card ? card.from.join(' ') : 'missing'}; asked twice, done once` };
+  }],
+
+  ['Dashboard call: find_customer starts it, End call ends it', async (w) => {
+    await w.Live.receive({ type: 'hello', people: PEOPLE });
+    const fails = [];
+    const before = footprint(w);
+    const early = await dashboardTool(w, 'start_booking', { job_type: 'Brakes', day: 'Friday' });
+    if (!/find_customer first/.test(early.error || '') || footprint(w) !== before || w.Call.live()) fails.push(`before find_customer: ${early.error || 'it ran'}`);
+    const who = await dashboardTool(w, 'find_customer');
+    const s = w.Call.state();
+    if (!who.found || who.name !== 'Mr. A. Example' || s.status !== 'live' || !s.endable || w.App.view() !== 'call') fails.push(`find_customer ${who.error || who.name}, ${s.status}, ${w.App.view()}`);
+    const buttons = [...w.document.querySelectorAll('.call-f button')].map((b) => b.textContent.trim());
+    if (buttons.join() !== 'End call,Reset' || !shown(w, '.call-f').includes('ElevenLabs dashboard')) fails.push(`footer ${buttons.join(', ')}`);
+    const start = await dashboardTool(w, 'start_booking', { job_type: 'major service', day: 'Friday', preferred_time: '8 AM' });
+    const slot = start.error ? start : await dashboardTool(w, 'find_slot', { accepted_extras: start.extras_worth_offering.map((x) => x.id) });
+    const done = slot.error ? slot : await dashboardTool(w, 'confirm_booking', { log_preferred_time: true });
+    if (!done.booked || !done.preferred_time_logged) fails.push(`booking ${done.error || JSON.stringify(done)}`);
+    // Booking shows the planner, where the strip over it offers End call too.
+    const strip = w.document.querySelector('#call-strip [data-a="call-end"]');
+    if (w.App.view() !== 'planner' || !strip || !shown(w, '#call-strip').includes('Agent booked the job')) fails.push(`strip on ${w.App.view()}: "${shown(w, '#call-strip')}"`);
+    const summaries = w.document.querySelectorAll('.call-sum').length;
+    (strip || w.document.querySelector('[data-a="call-end"]')).click();
+    await new Promise((r) => setTimeout(r, 50));
+    const swap = w.Copilot.swaps()[0];
+    if (w.Call.state().status !== 'ended' || w.document.querySelectorAll('.call-sum').length !== summaries + 1 || !swap || swap.swap.blocker.customer !== 'Ms. B. Example') fails.push(`End call: ${w.Call.state().status}, swap request ${swap ? 'logged' : 'missing'}`);
+    if (w.document.querySelector('[data-a="call-end"]')) fails.push('End call still offered');
+    const late = await dashboardTool(w, 'find_slot', {});
+    if (!/find_customer first/.test(late.error || '')) fails.push(`after the end: ${late.error || 'it ran'}`);
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `Refused before find_customer; ${who.name} on a dashboard call; booked ${done.day} at ${done.time}; End call gave the summary and the swap request; refused after` };
+  }],
+
+  ['Dashboard call: the next conversation starts afresh', async (w) => {
+    const fails = [];
+    await dashboardTool(w, 'find_customer');
+    const first = w.Live.current();
+    const a = await dashboardTool(w, 'start_booking', { job_type: 'Brakes', day: 'Friday' });
+    const summaries = w.document.querySelectorAll('.call-sum').length;
+    const who = await dashboardTool(w, 'find_customer');
+    const second = w.Live.current();
+    if (first.on() || second === first || !second.on() || w.document.querySelectorAll('.call-sum').length !== summaries + 1) fails.push('the first call wasn\'t ended with its summary');
+    const b = await dashboardTool(w, 'start_booking', { job_type: 'Tires', day: 'Monday' });
+    if (a.error || b.error || b.job !== 'Tires' || second.ctx === first.ctx) fails.push(`bookings ${a.error || a.job}, ${b.error || b.job}`);
+    w.document.querySelector('.call-f [data-a="call-end"]').click();
+    // A scripted call on screen: the agent is told to offer a callback, and the script plays on.
+    w.Call.start();
+    const busy = await dashboardTool(w, 'find_customer');
+    if (!/busy with another call/.test(busy.error || '') || w.Call.state().mode === 'live') fails.push(`scripted call: ${busy.error || 'it ran'}`);
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `Second find_customer ended the first call (summary) and started ${who.name}'s afresh; a scripted call on screen gets the callback message` };
   }],
 
   ['Days are read the way people say them', async (w) => {
