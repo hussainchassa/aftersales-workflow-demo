@@ -333,6 +333,51 @@ Until there's a phone number, the inbound agent is tried from its page in the El
   - yes orders the parts and books the return visit; no records the decline
   - the conversation no longer appears in ElevenLabs' history
   - the tests pass
+- **Built 2026-12-04. The real call is still to do.**
+  - **The form** (`js/volunteer.js`):
+    - Empty, its button says "Play the scripted call". With a name, it says "Call Jordan", and works once the number is a US or Canadian one and the box is checked.
+    - The number is checked and masked as soon as the field is left: `(•••) •••-0177`.
+    - Until Call is pressed, the full number is kept only inside the form's code. It isn't in the page, the app's state or browser storage.
+    - The fields have autocomplete off and aren't in a `<form>`, so the browser doesn't offer to save them.
+    - "US or Canadian" means 10 digits, or 11 starting with 1. The area code and the exchange start with 2 to 9. Caribbean and Bermuda area codes share +1 but are international calls, so they're refused, as is 900.
+    - For a second try, the form keeps the name until Reset, but the number must be typed again.
+  - **The number is dropped earlier than planned:** as soon as the switchboard has it, not at hang-up.
+  - **The call** (`Live.callVolunteer`):
+    - "Calling Jordan Lee…" shows at once.
+    - The tab asks the switchboard with `place-call`: the number, and the name and car as the agent's variables.
+    - While the call is on, the volunteer takes over Ms. Shaw's repair order and planner card, with their name and the masked number. The tools then treat them as the customer: they approve or decline, and get the text.
+    - **No answer, or a call that can't be placed:** Ms. Shaw is put back at once. Otherwise a second try would save the volunteer as the call's starting point, and Reset would keep their name.
+    - **Reset** puts Ms. Shaw back and forgets the volunteer. The call's context and its hang-up are cleared too, so the name isn't kept in memory either.
+  - **The switchboard:**
+    - It checks the number again, US or Canadian only. Its error messages show only a number's last four digits.
+    - Its log says "Calling the volunteer for the approval call", with no name and no number.
+    - Once the call ends, answered or not, it deletes the conversation with `DELETE /v1/convai/conversations/{id}`. It waits until ElevenLabs has finished processing the call, then reads it back to make sure it's gone.
+    - The log then says "Deleted the volunteer's conversation from ElevenLabs". If that fails, or the switchboard is stopped first, it says to delete it in the dashboard, under **Conversations**.
+    - Swap and incoming conversations aren't deleted: they're kept for the 1 day set under **Privacy**.
+  - **The approval agent** (`switchboard/agents/approval.md`):
+    - named "NADA Aftersales Approval", with the "Aftersales approval" MCP server, End call, and voicemail detection with no message
+    - it starts with the inbound agent's voice and LLM
+    - The live switchboard serves `/mcp/approval`, and ElevenLabs reaches its three tools.
+  - **`setup-agents` ran on 2026-12-04** and made "NADA Aftersales Approval". It left the inbound and swap agents alone, and a second `--check` found nothing to change on any of the three. Read back from ElevenLabs:
+    - It has the same voice, voice model, LLM and language as the other two.
+    - End call and voicemail detection are on, with no voicemail message.
+    - Monitoring is on, "fetch initiation data" is off, and audio recording is off.
+    - It started by keeping conversations forever, ElevenLabs' default. With Chad's go-ahead, they're now kept for 1 day, like the other two. This was set through the API, sending the agent's privacy settings back with only `retention_days` changed. A read-back showed nothing else on the agent had changed.
+    - The Twilio number stays assigned to the inbound agent. Each outgoing call names its own agent.
+    - The running switchboard didn't need restarting: it looks an agent up on its first call.
+  - **Tests:**
+    - `npm test`: 106 of 106. New:
+      - which numbers count as US or Canadian
+      - deleting a volunteer's conversation: it waits for processing, deletes anyway if processing never finishes, and reports a refusal
+      - an approval call dials the volunteer, logs nothing of theirs, and is deleted afterwards, answered or not; a swap call isn't deleted
+      - a refused number shows only its last four digits
+    - The scenarios page: 89 checks. Three are new:
+      - the form's rules
+      - a yes, with the number nowhere and the name gone after Reset
+      - busy, a second try, a call that couldn't be placed, then Reset
+    - A simulated call through the real tab, with a stand-in switchboard: busy, then a no, then Reset and a yes. Each conversation was deleted afterwards. After Reset, nothing of the volunteer's was left in the tab.
+  - **★ Chad, still to do:**
+    - Make the real call, to a volunteer or to your own phone. Then check that ElevenLabs' history no longer shows it.
 
 ## 10. The guide, the README, a walkthrough
 

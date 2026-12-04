@@ -318,7 +318,8 @@ window.App = (function () {
     'ro-expand': () => { window.RepairOrderView.toggleWip(); showRoProgress(); },
     'ro-open': (el) => showRo(el.dataset.v),
     'ro-tab': (el) => { if (el.dataset.off) toast('Not part of this prototype'); else showRo(S.ro.id, el.dataset.v); },
-    'ro-approve': (el) => window.Call.startApproval(el.dataset.v),
+    // Live mode asks who's taking the call first (js/volunteer.js); otherwise the scripted call plays.
+    'ro-approve': (el) => (window.Live && window.Live.state() === 'on' ? window.Volunteer.open(el.dataset.v) : window.Call.startApproval(el.dataset.v)),
     'acq-refer': (el) => window.Copilot.referAcquisition(el.dataset.m),
     'acq-dismiss': (el) => window.Copilot.dismissAcquisition(el.dataset.m),
     'acq-details': (el) => window.Copilot.toggleAcquisition(el.dataset.m),
@@ -361,6 +362,8 @@ window.App = (function () {
 
   return {
     view: () => S.view, app: () => S.app, toast, showPlanner, showDashboard, showPlan, showCall, showLauncher, openApp, addReport, refresh, showRoProgress, showRo,
+    /** The repair order on screen, as { id, tab }, or null. */
+    shownRo: () => (S.view === 'ro' && S.ro ? { id: S.ro.id, tab: S.ro.tab } : null),
     start() {
       const params = new URLSearchParams(location.search);
       // Presenter links: ?app=service or ?app=bi open an app; ?ask= goes to BI, ?call=1 to Service.

@@ -92,3 +92,23 @@ button.ro-row:hover { background: var(--brand-50); }
 .rw-links .ro-lnk { color: var(--brand); }
 
 @media (max-width: 1100px) { .ro-board { grid-template-columns: 1fr; } .ro-col:nth-child(2) .ro-panel, .ro-col:nth-child(3) .ro-panel { min-height: 0; } }
+
+/* Live mode: who's taking the brake approval call (js/volunteer.js) */
+.vol-back { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: rgba(35, 28, 62, .38); animation: vol-fade .18s ease-out; }
+.vol { width: 400px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 18px; background: #fff; border-radius: 14px; box-shadow: 0 24px 60px -16px rgba(35, 28, 62, .5); }
+.vol-top { display: flex; align-items: center; gap: 11px; }
+.vol-top b { display: block; font-family: 'Outfit', sans-serif; font-size: 17px; }
+.vol-top span { font-size: 12.5px; color: var(--muted); }
+.vol-ic { width: 40px; height: 40px; flex: none; display: grid; place-items: center; color: #fff; background: var(--brand); border-radius: 50%; }
+.vol-ic .i { width: 19px; height: 19px; }
+.vol-p { margin: 0; font-size: 13px; color: var(--ink-2); }
+.vol-f { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.vol-f input { min-height: 36px; padding: 6px 10px; font: inherit; font-weight: 400; font-size: 14px; color: var(--ink); border: 1px solid #c9c6d4; border-radius: 8px; }
+.vol-f input:focus { outline: 2px solid var(--brand-200); border-color: var(--brand); }
+.vol-f small { min-height: 1em; font-weight: 500; color: var(--red); }
+.vol-ok { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.vol-ok input { width: 16px; height: 16px; accent-color: var(--brand); }
+.vol-acts { display: flex; gap: 8px; }
+.vol-note { display: flex; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.vol-note .i { flex: none; margin-top: 1px; }
+@keyframes vol-fade { from { opacity: 0; } }

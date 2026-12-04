@@ -629,7 +629,8 @@ window.Call = (function () {
     C().truncate(story.mark);
     S.status = 'idle';
     if (!story.replay) {
-      Object.assign(S, { story: null, caller: null, entries: [], speaking: null, startedAt: 0, endedAt: 0, endedAs: null });
+      // ctx and hangUp hold the call's repair order and caller: a volunteer's name goes with them.
+      Object.assign(S, { story: null, caller: null, ctx: null, hangUp: null, entries: [], speaking: null, startedAt: 0, endedAt: 0, endedAs: null });
       emit('reset');
       window.App.showPlanner();
       if (story.onReset) story.onReset(wasOn);

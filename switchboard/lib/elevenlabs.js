@@ -47,6 +47,7 @@ export function elevenLabs({ apiKey, base = 'https://api.elevenlabs.io', fetch =
     get: (path) => call('GET', path),
     post: (path, body) => call('POST', path, body),
     patch: (path, body) => call('PATCH', path, body),
+    del: (path) => call('DELETE', path),
   };
 }
 

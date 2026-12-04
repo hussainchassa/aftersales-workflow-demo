@@ -71,6 +71,16 @@ describe('agent files', () => {
     assert.equal(spec.voicemailDetection, false);
   });
 
+  test('the approval agent file reads: voicemail detection, the inbound voice, no call-start webhook', () => {
+    const spec = readAgentFile(readFileSync(path.join(HOME, 'agents', 'approval.md'), 'utf8'), 'approval.md');
+    assert.equal(spec.name, 'NADA Aftersales Approval');
+    assert.equal(spec.mcpServer, 'Aftersales approval');
+    assert.deepEqual(spec.used.sort(), ['car', 'customer_title']);
+    assert.equal(spec.voicemailDetection, true);
+    assert.equal(spec.fetchInitiationData, false);
+    assert.equal(spec.voiceFrom, 'NADA Aftersales Inbound');
+  });
+
   test('the swap agent file reads: voicemail detection, the inbound voice, no call-start webhook', () => {
     const spec = readAgentFile(readFileSync(path.join(HOME, 'agents', 'swap.md'), 'utf8'), 'swap.md');
     assert.equal(spec.mcpServer, 'Aftersales swap');

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createSwitchboard } from '../server.js';
 import { configFrom } from '../lib/config.js';
 import { memoryLog } from '../lib/log.js';
-import { dialer, e164, followCall, outcomeOf } from '../lib/outbound.js';
+import { dialer, e164, followCall, forget, northAmerican, outcomeOf } from '../lib/outbound.js';
 
 const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 /** Waits for fn() to be true, for up to a second, so a busy machine doesn't fail a test. */
@@ -21,6 +21,15 @@ describe('numbers and outcomes', () => {
     assert.equal(e164('(407) 555-0190'), '+14075550190');
     assert.equal(e164('1 407 555 0190'), '+14075550190');
     assert.equal(e164('+44 20 7946 0000'), '+442079460000');
+  });
+
+  test("a volunteer's number must be US or Canadian", () => {
+    assert.equal(northAmerican('(303) 555-0123'), '+13035550123');
+    assert.equal(northAmerican('+1 416 555 0199'), '+14165550199');
+    assert.equal(northAmerican('1-303-555-0123'), '+13035550123');
+    for (const no of ['+44 20 7946 0000', '876 555 1234', '+1 809 555 1234', '900 555 1234', '(123) 555-1234', '303 155 1234', '555-0123', '', null]) {
+      assert.equal(northAmerican(no), null, String(no));
+    }
   });
 
   test("a call that's still going has no outcome yet", () => {
@@ -182,6 +191,49 @@ describe('following a call', () => {
   });
 });
 
+/** A stand-in API for deleting: plays the conversation's states until it's deleted, then 404s. */
+function deletingApi(states, { refuse = false } = {}) {
+  let i = 0;
+  const notFound = () => Object.assign(new Error('not found'), { status: 404 });
+  const api = {
+    deleted: false,
+    dels: 0,
+    async get() {
+      if (api.deleted) throw notFound();
+      return states[Math.min(i++, states.length - 1)];
+    },
+    async del() {
+      api.dels++;
+      if (refuse) throw Object.assign(new Error('refused'), { status: 500 });
+      api.deleted = true;
+      return {};
+    },
+  };
+  return api;
+}
+
+describe("deleting a volunteer's conversation", () => {
+  test("it waits for ElevenLabs to finish with it, deletes it, and checks it's gone", async () => {
+    const api = deletingApi([{ status: 'in-progress' }, { status: 'processing' }, { status: 'done' }]);
+    assert.equal(await forget({ api, conversationId: 'c', delayMs: 1 }), true);
+    assert.equal(api.dels, 1);
+  });
+
+  test('one still processing halfway through is deleted anyway', async () => {
+    const api = deletingApi([{ status: 'processing' }]);
+    assert.equal(await forget({ api, conversationId: 'c', tries: 6, delayMs: 1 }), true);
+    assert.equal(api.dels, 1);
+  });
+
+  test("if ElevenLabs won't delete it, it says so", async () => {
+    const said = [];
+    const api = deletingApi([{ status: 'done' }], { refuse: true });
+    assert.equal(await forget({ api, conversationId: 'c', tries: 3, delayMs: 1, log: (l) => said.push(l) }), false);
+    assert.equal(api.dels, 3);
+    assert.ok(said.some((l) => /didn't delete/.test(l)));
+  });
+});
+
 describe('the tab asks for a call', () => {
   const SECRET = 's'.repeat(40);
   const TAB_KEY = 'k'.repeat(30);
@@ -190,17 +242,23 @@ describe('the tab asks for a call', () => {
   let tab;
   let dials;
   let follows;
+  let forgets;
   let logged;
 
   before(async () => {
     logged = memoryLog();
-    const dial = async (args) => { dials.push(args); return { conversationId: args.variables.customer_title === 'nobody' ? null : 'conv_out' }; };
+    const dial = async (args) => {
+      dials.push(args);
+      if (args.variables.customer_title === 'refused') throw new Error(`ElevenLabs refused POST /v1/convai/twilio/outbound-call (400): can't call ${args.to}`);
+      return { conversationId: args.variables.customer_title === 'nobody' ? null : 'conv_out' };
+    };
     const follow = (opts) => {
       const f = { ...opts, ended: 0, stopped: 0, end() { f.ended++; }, stop() { f.stopped++; } };
       follows.push(f);
       return f;
     };
-    board = createSwitchboard(configFrom({ MCP_SECRET: SECRET, TAB_KEY, ELEVENLABS_API_KEY: 'test-key' }, PEOPLE), { log: logged, dial, followCall: follow, api: {} });
+    const forget = async ({ conversationId }) => { forgets.push(conversationId); return true; };
+    board = createSwitchboard(configFrom({ MCP_SECRET: SECRET, TAB_KEY, ELEVENLABS_API_KEY: 'test-key' }, PEOPLE), { log: logged, dial, followCall: follow, forget, api: {} });
     const port = await board.listen(0, '127.0.0.1');
     tab = await new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/tab?key=${TAB_KEY}`);
@@ -219,7 +277,9 @@ describe('the tab asks for a call', () => {
   beforeEach(() => {
     dials = [];
     follows = [];
+    forgets = [];
     board.calls.swap = null;
+    board.calls.approval = null;
   });
 
   let asks = 0;
@@ -280,6 +340,39 @@ describe('the tab asks for a call', () => {
     assert.match((await ask('place-call', { kind: 'inbound', role: 'swap' })).error.message, /doesn't place inbound calls/);
     assert.match((await ask('place-call', { kind: 'swap', role: 'caller' })).error.message, /no phone number for the caller/);
     assert.match((await ask('dial-anyone', { to: '+15555550100' })).error.message, /doesn't handle "dial-anyone"/);
+    assert.match((await ask('place-call', { kind: 'swap', role: '__proto__' })).error.message, /no phone number/);
     assert.equal(dials.length, 0);
+  });
+
+  test("the approval call dials the volunteer's number, never logs it, and deletes the conversation after", async () => {
+    const r = await ask('place-call', { kind: 'approval', to: '(303) 555-0177', variables: { customer_title: 'Jordan Lee', car: 'Volvo XC40' } });
+    assert.deepEqual(r.result, { conversationId: 'conv_out' });
+    assert.deepEqual(dials, [{ kind: 'approval', to: '+13035550177', variables: { customer_title: 'Jordan Lee', car: 'Volvo XC40' } }]);
+    assert.equal(board.calls.approval, 'conv_out');
+    assert.equal(forgets.length, 0, 'not deleted while the call is on');
+    follows[0].onEnd({ reason: 'ended', result: 'answered' });
+    await until(() => logged.lines.some((l) => /Deleted the volunteer's conversation/.test(l)));
+    assert.deepEqual(forgets, ['conv_out']);
+    assert.ok(!logged.lines.some((l) => /0177|Jordan/.test(l)), 'nothing of theirs in the log');
+  });
+
+  test("an unanswered volunteer's conversation is deleted too, and a swap call's isn't", async () => {
+    await ask('place-call', { kind: 'approval', to: '303 555 0177', variables: {} });
+    follows[0].onEnd({ reason: 'no-answer', result: 'no_answer' });
+    await ask('place-call', { kind: 'swap', role: 'swap', variables: {} });
+    follows[1].onEnd({ reason: 'ended', result: 'answered' });
+    await until(() => forgets.length > 0);
+    await wait();
+    assert.deepEqual(forgets, ['conv_out']);
+    assert.equal(dials[1].kind, 'swap');
+  });
+
+  test('only a US or Canadian number is dialled for a volunteer, and refusals hide the number', async () => {
+    assert.match((await ask('place-call', { kind: 'approval', to: '+44 20 7946 0000', variables: {} })).error.message, /US or Canadian/);
+    assert.match((await ask('place-call', { kind: 'approval', variables: {} })).error.message, /US or Canadian/);
+    assert.equal(dials.length, 0);
+    const refused = await ask('place-call', { kind: 'approval', to: '303 555 0177', variables: { customer_title: 'refused' } });
+    assert.match(refused.error.message, /can't call •••0177/);
+    assert.ok(!refused.error.message.includes('5550177'));
   });
 });

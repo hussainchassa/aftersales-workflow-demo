@@ -620,6 +620,52 @@ async function phoneTool(w, id, name, args = {}) {
   return r.error ? { error: r.error.message } : r.result;
 }
 
+/** Opens the volunteer form from Ms. Shaw's repair order, as the advisor does. */
+function openVolunteer(w) {
+  w.App.showRo(71512, 'Recommended Work');
+  w.document.querySelector('[data-a="ro-approve"]').click();
+}
+
+/** Types into the volunteer form: a field is set, then left, as a person would. */
+function fillVolunteer(w, { name, phone, agree } = {}) {
+  const d = w.document;
+  const set = (id, v) => {
+    const el = d.getElementById(id);
+    el.value = v;
+    el.dispatchEvent(new w.Event('input', { bubbles: true }));
+    el.dispatchEvent(new w.Event('blur'));
+  };
+  if (name !== undefined) set('vol-name', name);
+  if (phone !== undefined) set('vol-phone', phone);
+  if (agree !== undefined) {
+    const box = d.getElementById('vol-agree');
+    box.checked = agree;
+    box.dispatchEvent(new w.Event('change'));
+  }
+}
+
+/** Fills the form for Jordan Lee and presses Call. Resolves with the place-call request the tab sent. */
+async function callVolunteer(w, sent) {
+  const n = places(sent).length;
+  openVolunteer(w);
+  fillVolunteer(w, { name: 'Jordan Lee', phone: '(303) 555-0177', agree: true });
+  w.document.getElementById('vol-go').click();
+  for (let i = 0; i < 40 && places(sent).length === n; i++) await pause(25);
+  return places(sent)[n] || null;
+}
+
+/** Which of needles the tab still holds: on the page, in its state, or in browser storage. */
+function leaks(w, needles) {
+  const safe = (v) => { try { return JSON.stringify(v) || ''; } catch (e) { return ''; } };
+  const store = (s) => { try { return Object.keys(s).map((k) => k + s.getItem(k)).join(' '); } catch (e) { return ''; } };
+  const call = w.Call.state();
+  const hay = [
+    w.document.body.innerHTML, safe(w.Workshop.saveState()), safe(w.RepairOrders.list()),
+    safe({ caller: call.caller, entries: call.entries, ctx: call.ctx }), store(w.localStorage), store(w.sessionStorage),
+  ].join('\n');
+  return needles.filter((x) => hay.includes(x));
+}
+
 const nextWeekday = (w, day) => { let n = w.AS.toN(TODAY) + 1; while (w.AS.dateOf(n).getUTCDay() !== day) n++; return w.AS.toIso(n); };
 
 const LIVE_TOOLS = [
@@ -716,6 +762,96 @@ const LIVE_TOOLS = [
     const card = w.Workshop.snapshot().cards.find((c) => c.id === `a${h.ctx.id}`);
     if (!slot.found || slot.swap_possible || !done.booked || !card || card.l1 !== 'NEW 123 - Honda Civic' || !/Jordan Lee/.test(card.l2)) fails.push(`booked ${card ? `${card.l1} / ${card.l2}` : 'nothing'}`);
     return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `Jordan Lee added, ${slot.technician} tomorrow at ${slot.time}, card "${card.l1}"` };
+  }],
+
+  ['Volunteer form: consent first, US and Canadian numbers only, the number masked, nothing remembered', async (w) => {
+    await w.Live.receive({ type: 'hello', people: PEOPLE });
+    const fails = [];
+    openVolunteer(w);
+    const d = w.document;
+    const go = () => d.getElementById('vol-go');
+    if (!d.getElementById('vol') || go().disabled || !/scripted call/.test(go().textContent)) fails.push(`empty form: "${go() && go().textContent.trim()}"`);
+    fillVolunteer(w, { name: 'Jordan Lee' });
+    if (!go().disabled || !/Call Jordan/.test(go().textContent)) fails.push('a name and no number can call');
+    fillVolunteer(w, { phone: '+44 20 7946 0000' });
+    if (!go().disabled || !/US and Canadian/.test(shown(w, '#vol-err'))) fails.push(`UK number: "${shown(w, '#vol-err')}"`);
+    fillVolunteer(w, { phone: '(303) 555-0177' });
+    const field = d.getElementById('vol-phone');
+    if (field.value !== '(•••) •••-0177' || shown(w, '#vol-err')) fails.push(`masked as "${field.value}"`);
+    if (!go().disabled) fails.push('calls without consent');
+    fillVolunteer(w, { agree: true });
+    if (go().disabled) fails.push(`consent given, still disabled: ${go().title}`);
+    const fields = [...d.querySelectorAll('#vol input:not([type=checkbox])')];
+    if (fields.some((x) => x.autocomplete !== 'off' || x.closest('form'))) fails.push('the browser could remember the fields');
+    d.getElementById('vol-cancel').click();
+    if (d.getElementById('vol') || d.body.innerHTML.includes('0177')) fails.push('Cancel left the form or the number');
+    if (leaks(w, ['0177', 'Jordan']).length) fails.push(`kept: ${leaks(w, ['0177', 'Jordan']).join(', ')}`);
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : 'Empty plays the script; a UK number is refused; the number shows as (•••) •••-0177; Call needs the box; nothing kept after Cancel' };
+  }],
+
+  ['Volunteer call, live: yes orders the parts and books the return, and the number is gone', async (w) => {
+    await w.Live.receive({ type: 'hello', people: PEOPLE });
+    const sent = [];
+    w.Live.watch((m) => sent.push(m));
+    const fails = [];
+    const ask = await callVolunteer(w, sent);
+    if (!ask || JSON.stringify(ask.params) !== JSON.stringify({ kind: 'approval', to: '3035550177', variables: { customer_title: 'Jordan Lee', car: 'Volvo XC40' } })) fails.push(`place-call ${JSON.stringify(ask && ask.params)}`);
+    const ro = w.RepairOrders.get(71512);
+    const card = () => w.Workshop.snapshot().cards.find((c) => c.ro === 71512);
+    if (ro.customer !== 'Jordan Lee' || ro.phone !== '(•••) •••-0177' || !/Jordan Lee/.test(card().l2) || !/Calling Jordan Lee/.test(shown(w, '#call-ring'))) fails.push(`while calling: ${ro.customer}, card "${card().l2}", ring "${shown(w, '#call-ring')}"`);
+    await w.Live.receive({ type: 'reply', id: ask.id, result: { conversationId: 'v1' } });
+    await pause();
+    await tell(w, 'call-line', { conversationId: 'v1', speaker: 'agent', text: "Hi, is this Jordan Lee? This is Erin, the AI assistant from Orlando service, calling about your Volvo XC40, which is in with us today." });
+    await tell(w, 'call-line', { conversationId: 'v1', speaker: 'customer', text: 'Yes, that is me.' });
+    const f = await phoneTool(w, 'v1', 'get_finding');
+    const slot = f.error ? f : await phoneTool(w, 'v1', 'find_return_slot', { day: 'Monday', time_of_day: 'morning' });
+    const yes = slot.error ? slot : await phoneTool(w, 'v1', 'answer_finding', { approve: true });
+    if (!yes.approved) fails.push(`approval ${yes.error || JSON.stringify(yes)}`);
+    await tell(w, 'call-ended', { conversationId: 'v1', reason: 'ended', result: 'answered' });
+    await pause(300);
+    const finding = w.RepairOrders.get(71512).findings[0];
+    const back = w.Workshop.snapshot().cards.find((c) => c.id === 'r71512');
+    if (finding.status !== 'approved' || finding.approvedBy !== 'Jordan Lee' || !back || !/Jordan Lee/.test(back.l2) || !w.Parts.state().orders.some((o) => /XC40/.test(o.part))) fails.push(`after: ${finding.status} by ${finding.approvedBy}, return ${back ? back.l2 : 'missing'}`);
+    if (!/Hi Jordan Lee/.test(w.document.body.textContent)) fails.push('no confirmation text to Jordan Lee');
+    const kept = leaks(w, ['3035550177', '303) 555', '555-0177', '5550177']);
+    if (kept.length) fails.push(`number kept: ${kept.join(', ')}`);
+    await w.Call.restart();
+    const after = w.RepairOrders.get(71512);
+    if (after.customer !== 'Ms. K. Shaw' || after.findings[0].status !== 'recommended' || !/Ms\. K\. Shaw/.test(card().l2) || leaks(w, ['Jordan']).length) fails.push(`after Reset: ${after.customer}, ${after.findings[0].status}, kept ${leaks(w, ['Jordan']).join(', ')}`);
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `${f.price_with_tax}; booked ${slot.day} at ${slot.time}; approved by Jordan Lee, parts ordered, text sent; the number nowhere; Reset brought Ms. Shaw back` };
+  }],
+
+  ['Volunteer call, live: no answer changes nothing, and the number must be typed again', async (w) => {
+    await w.Live.receive({ type: 'hello', people: PEOPLE });
+    const sent = [];
+    w.Live.watch((m) => sent.push(m));
+    const fails = [];
+    const ask = await callVolunteer(w, sent);
+    await w.Live.receive({ type: 'reply', id: ask.id, result: { conversationId: 'v2' } });
+    await tell(w, 'call-ended', { conversationId: 'v2', reason: 'no-answer', result: 'busy' });
+    await pause();
+    const s = w.Call.state();
+    if (s.endedAs !== 'No answer' || !/Jordan Lee was busy/.test(shown(w, '#call-ring')) || w.RepairOrders.get(71512).findings[0].status !== 'recommended') fails.push(`no answer: ${s.endedAs}, "${shown(w, '#call-ring')}"`);
+    const shaw = w.Workshop.snapshot().cards.find((c) => c.id === 'c13');
+    if (w.RepairOrders.get(71512).customer !== 'Ms. K. Shaw' || shaw.l2.indexOf('Ms. K. Shaw') < 0 || shaw.l1 !== 'FDK L70 - Volvo - XC40' || shaw.phone !== '(407) 555-0178') fails.push(`not put back: ${w.RepairOrders.get(71512).customer}, card "${shaw.l1} / ${shaw.l2}"`);
+    openVolunteer(w);
+    const d = w.document;
+    if (d.getElementById('vol-name').value !== 'Jordan Lee' || d.getElementById('vol-phone').value || !d.getElementById('vol-go').disabled) fails.push('second try: the name should stay, the number should not');
+    d.getElementById('vol-cancel').click();
+    // A refused call, then Reset: Ms. Shaw is back, the form forgets the name, and empty plays the script.
+    const again = await callVolunteer(w, sent);
+    await w.Live.receive({ type: 'reply', id: again.id, error: { message: 'Only a US or Canadian mobile number can be called.' } });
+    await pause();
+    if (w.Call.state().endedAs !== "Couldn't call") fails.push(`refused: ${w.Call.state().endedAs}`);
+    await w.Call.restart();
+    openVolunteer(w);
+    if (d.getElementById('vol-name').value) fails.push('the name outlived Reset');
+    d.getElementById('vol-go').click();
+    // The scripted call prices the work first, then rings: wait for the caller.
+    for (let i = 0; i < 120 && !w.Call.state().caller; i++) await pause(25);
+    const st = w.Call.state();
+    if (st.mode !== 'script' || st.caller.name !== 'Ms. K. Shaw') fails.push(`empty form: ${st.mode} call with ${st.caller && st.caller.name}`);
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : 'Busy showed No answer with nothing changed; the form kept the name but not the number; a refused call showed Couldn\'t call; after Reset, an empty form played the scripted call with Ms. Shaw' };
   }],
 
   ['Swap call, live: Approve phones the real person, and their yes moves both', async (w) => {

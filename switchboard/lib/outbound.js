@@ -15,7 +15,11 @@
  *     answered, voicemail, busy, no_answer or failed.
  *
  * Nobody picking up, a busy line and voicemail all end as "No answer": nothing changes, and
- * the advisor can try again. The swap agent hangs up on voicemail without a message.
+ * the advisor can try again. The agents hang up on voicemail without a message.
+ *
+ * A volunteer's call (the brake approval) dials a number typed in at the booth, so only US
+ * and Canadian numbers are accepted (northAmerican). Once it's over, its conversation is
+ * deleted from ElevenLabs (forget): their name, number and words don't outlast the demo.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -24,6 +28,20 @@ import { HOME } from './config.js';
 
 /** How long the phone rings before Twilio gives up. Long enough to find a phone in a pocket. */
 const RING_SECS = 30;
+
+/** NANP area codes outside the US and Canada (the Caribbean and Bermuda), and premium-rate 900. */
+const NOT_US_OR_CANADA = new Set(['242', '246', '264', '268', '284', '345', '441', '473', '649', '658', '664', '721', '758', '767', '784', '809', '829', '849', '868', '869', '876', '900']);
+
+/**
+ * A US or Canadian number as +1 and ten digits, or null for anything else. The area code
+ * and the exchange can't start with 0 or 1.
+ */
+export function northAmerican(number) {
+  let digits = String(number || '').replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('1')) digits = digits.slice(1);
+  if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(digits) || NOT_US_OR_CANADA.has(digits.slice(0, 3))) return null;
+  return `+1${digits}`;
+}
 
 /** call_result values that mean no person took the call. */
 const NOT_ANSWERED = new Set(['no_answer', 'busy', 'voicemail', 'failed']);
@@ -177,4 +195,35 @@ export function followCall({ api, apiKey, conversationId, watchCall, onLine = ()
       if (monitor) monitor.stop();
     },
   };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const firstLine = (err) => String(err.message).split('\n')[0];
+
+/**
+ * Deletes a conversation from ElevenLabs, and checks it's gone. Resolves with true once
+ * a check finds nothing there. It waits for ElevenLabs to finish with the conversation
+ * first, so nothing writes it again afterwards; past half the tries, it deletes anyway.
+ */
+export async function forget({ api, conversationId, log = () => {}, tries = 20, delayMs = 3000 }) {
+  const p = `/v1/convai/conversations/${encodeURIComponent(conversationId)}`;
+  for (let i = 1; i <= tries; i++) {
+    let conversation = null;
+    try {
+      conversation = await api.get(p);
+    } catch (err) {
+      if (err.status === 404) return true;
+      log(`Couldn't check the conversation to delete (${firstLine(err)}), trying again`);
+    }
+    const finished = conversation && !['initiated', 'in-progress', 'processing'].includes(conversation.status);
+    if (conversation && (finished || i > tries / 2)) {
+      try {
+        await api.del(p);
+      } catch (err) {
+        if (err.status !== 404) log(`ElevenLabs didn't delete the conversation (${firstLine(err)}), trying again`);
+      }
+    }
+    if (i < tries) await sleep(delayMs);
+  }
+  return false;
 }

@@ -19,6 +19,8 @@
  *   - When the advisor approves a swap and the person in the way is a real one, the agent
  *     really phones them (callSwap): the call shows as "Calling …" at once, and the
  *     switchboard places it. Nobody answering ends it as "No answer", with nothing changed.
+ *   - The repair order's "Get approval and order" opens the volunteer form (js/volunteer.js),
+ *     and the agent phones the volunteer about the brakes (callVolunteer).
  *
  * Messages are JSON, as in switchboard/lib/tab.js:
  *   switchboard → tab  hello                    { people }
@@ -33,7 +35,8 @@
  *                                               result says why: no_answer, busy, voicemail or failed
  *   tab → switchboard  event   call-reset       { conversationId, wasOn }  the advisor pressed Reset
  *                      event   call-hung-up     { conversationId }         the advisor pressed End call
- *                      request place-call       { kind, role, variables }  → { conversationId } (can be null)
+ *                      request place-call       { kind, role?, to?, variables }  → { conversationId } (can be null)
+ *                                               swap: role from people.json; approval: to, the volunteer's number
  */
 window.Live = (function () {
   'use strict';
@@ -170,11 +173,12 @@ window.Live = (function () {
    * An outgoing call learns its conversationId after it rings: S.call.conversationId is
    * read when it's needed, not before.
    */
-  function ring({ conversationId, direction = 'inbound', number, role, kind, via, endable, context, onReset }) {
+  function ring({ conversationId, direction = 'inbound', number, role, person, kind, via, endable, context, onReset }) {
     if (window.Call.live()) return { accepted: false, reason: 'busy' };
     // A call can arrive on the Applications screen or in BI, where the copilot can't show.
     if (window.App.app() !== 'service') window.App.openApp('service');
-    const known = role ? window.Vehicles.byRole(role) : window.Vehicles.lookupCaller(number);
+    // person: who an outgoing call is to, when it's nobody on file (the volunteer).
+    const known = person || (role ? window.Vehicles.byRole(role) : window.Vehicles.lookupCaller(number));
     const caller = known || { name: 'New caller', title: 'Caller', phone: number || '', shownPhone: number ? window.Vehicles.masked(number) : 'Unknown number', unknown: true };
     const handle = window.Call.startLive({
       caller, direction, kind: kind || (direction === 'inbound' ? 'inbound' : role), via, endable, context,
@@ -254,6 +258,63 @@ window.Live = (function () {
     return handle;
   }
 
+  /* ---------- the brake approval call, to a volunteer ---------- */
+
+  /**
+   * After the volunteer form (js/volunteer.js): the volunteer takes over the repair order
+   * for the call, and the agent phones them. Their number is only passed to the switchboard
+   * to dial, and isn't kept: the screen shows its last four digits. Their name goes onto the
+   * repair order and its planner card after the call's starting point is saved, so Reset
+   * puts the original customer back. If nobody answers, the original customer is put back
+   * straight away: otherwise a second try would save the volunteer as its starting point,
+   * and Reset would keep their name.
+   */
+  async function callVolunteer({ roId, name, number }) {
+    const ro = window.RepairOrders.get(Number(roId));
+    const finding = ro && ro.findings.find((f) => f.status === 'recommended');
+    if (!finding || !number) return null;
+    const shown = window.Vehicles.masked(number);
+    const car = window.Vehicles.lookup(ro.reg);
+    const person = { name, title: name, phone: shown, shownPhone: shown, car };
+    const r = ring({
+      conversationId: null, direction: 'outbound', person, kind: 'approval', via: 'phone', endable: true,
+      context: { ro, finding, price: window.RepairOrders.findingPrice(finding) },
+    });
+    if (!r.accepted) { window.App.toast('Another call is on screen.'); return null; }
+    const handle = S.call;
+    const was = { name: ro.customer, title: (window.Vehicles.lookupCaller(ro.phone) || {}).title || ro.customer, phone: ro.phone };
+    const volunteer = { name, title: name, phone: shown };
+    const recast = (from, to) => {
+      window.Workshop.recastCustomer(from, Object.assign({ reg: ro.reg, make: car.make, model: car.model.split(' ')[0] }, to));
+      Object.assign(ro, { customer: to.name, phone: to.phone });
+      const open = window.App.shownRo();
+      if (open && open.id === ro.id) window.App.showRo(ro.id, open.tab);
+    };
+    recast(was, volunteer);
+    // No answer, or the call couldn't be placed. A late voicemail after they'd approved keeps it.
+    const unanswered = handle.unanswered;
+    handle.unanswered = (title, why) => {
+      if (!handle.on()) return;
+      unanswered(title, why);
+      if (finding.status === 'recommended') recast(volunteer, was);
+    };
+    let reply;
+    try {
+      reply = await request('place-call', { kind: 'approval', to: number, variables: { customer_title: name, car: `${car.make} ${car.model.split(' ')[0]}` } });
+    } catch (err) {
+      if (handle.on()) handle.unanswered("Couldn't call", `The call couldn't be placed. ${err.message}`);
+      return null;
+    }
+    const id = (reply && reply.conversationId) || null;
+    if (!handle.on()) {
+      if (id) send({ type: 'event', event: 'call-hung-up', data: { conversationId: id } });
+      return null;
+    }
+    handle.conversationId = id;
+    S.conversationId = id;
+    return handle;
+  }
+
   const REQUESTS = {
     'call-ringing': (params) => ring(params),
 
@@ -324,7 +385,7 @@ window.Live = (function () {
   window.addEventListener('hashchange', () => { if (/[#&]key=/.test(location.hash)) begin(); });
 
   return {
-    receive, send, callsOut, callSwap,
+    receive, send, callsOut, callSwap, callVolunteer,
     state: () => S.state,
     current: () => S.call,
     /** From the console: runs a tool on the call on screen, as the agent would. */

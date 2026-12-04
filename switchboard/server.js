@@ -12,9 +12,12 @@
  *   everything     the prototype's own files (an allowlist: the page, its CSS and JS,
  *   else           and the test page)
  *
- * The tab asks for outgoing calls (place-call, when the advisor approves a swap). The
- * switchboard places them through ElevenLabs and follows them (lib/outbound.js). It only
- * ever calls a number from people.json, never one the tab sends.
+ * The tab asks for outgoing calls (place-call): the swap call, when the advisor approves a
+ * swap, and the brake approval call to a volunteer. The switchboard places them through
+ * ElevenLabs and follows them (lib/outbound.js). The swap call only rings a number from
+ * people.json. The volunteer's number comes from the tab, so only US and Canadian numbers
+ * are dialled, it's never logged or kept, and their conversation is deleted from
+ * ElevenLabs once the call is over.
  *
  * `npm run serve` runs it on this laptop only. `npm start` (start.js) runs it with a
  * tunnel and points ElevenLabs at it. createSwitchboard() is exported so the tests can
@@ -25,10 +28,10 @@ import { pathToFileURL } from 'node:url';
 import { callStartEndpoint } from './lib/callstart.js';
 import { readSettingsOrExit } from './lib/config.js';
 import { elevenLabs } from './lib/elevenlabs.js';
-import { log as consoleLog } from './lib/log.js';
+import { log as consoleLog, maskPhones } from './lib/log.js';
 import { mcpEndpoint, registerTestTools } from './lib/mcp.js';
 import { watchCall as realWatchCall } from './lib/monitor.js';
-import { dialer, followCall as realFollowCall } from './lib/outbound.js';
+import { dialer, followCall as realFollowCall, forget as realForget, northAmerican } from './lib/outbound.js';
 import { serveStatic } from './lib/static.js';
 import { TabLink } from './lib/tab.js';
 import { registerRelayTools } from './lib/tools.js';
@@ -36,8 +39,9 @@ import { registerRelayTools } from './lib/tools.js';
 // The slowest tool fills in the booking form, about 3 seconds. Past this, the agent apologizes.
 const TOOL_TIMEOUT_MS = 10000;
 
-// The calls the switchboard places, each with its agent in agents/<kind>.md.
-const OUTGOING = ['swap'];
+// The calls the switchboard places, each with its agent in agents/<kind>.md, and who each
+// may ring: a person in people.json, by role, or the volunteer typed in at the booth.
+const OUTGOING = { swap: 'people', approval: 'volunteer' };
 
 /** The tab's dynamic variables for a call: short strings, under plain names. */
 function cleanVariables(variables) {
@@ -49,14 +53,15 @@ function cleanVariables(variables) {
 }
 
 /**
- * watchCall, dial and followCall can be swapped for stand-ins in tests; ringTimeoutMs is
- * how long the tab has to put a phone call on screen.
+ * watchCall, dial, followCall and forget can be swapped for stand-ins in tests;
+ * ringTimeoutMs is how long the tab has to put a phone call on screen.
  */
 export function createSwitchboard(config, {
   log = consoleLog, tabTimeoutMs, toolTimeoutMs = TOOL_TIMEOUT_MS, ringTimeoutMs, watchCall = realWatchCall,
   api = config.elevenLabsKey ? elevenLabs({ apiKey: config.elevenLabsKey }) : null,
   dial = api ? dialer({ api }) : null,
   followCall = realFollowCall,
+  forget = realForget,
 } = {}) {
   const tab = new TabLink({ key: config.tabKey, people: config.people, timeoutMs: tabTimeoutMs, log });
 
@@ -97,9 +102,25 @@ export function createSwitchboard(config, {
     }));
   }
 
+  // A volunteer's conversation is deleted from ElevenLabs once their call is over. Resolves
+  // when it's gone, or ElevenLabs wouldn't delete it (the log says to do it by hand).
+  const forgetting = new Set();
+  async function forgetCall(conversationId) {
+    forgetting.add(conversationId);
+    try {
+      const gone = await forget({ api, conversationId, log });
+      log(gone ? "Deleted the volunteer's conversation from ElevenLabs" : `Couldn't delete the volunteer's conversation (${conversationId}). Delete it in the ElevenLabs dashboard, under Conversations.`);
+    } catch (err) {
+      log(`Couldn't delete the volunteer's conversation (${conversationId}): ${maskPhones(err.message)}`);
+    } finally {
+      forgetting.delete(conversationId);
+    }
+  }
+
   // An outgoing call: its lines show as they're said, and its end says whether anyone
-  // answered. Voicemail, busy and no answer all end as 'no-answer'.
-  function follow(name, conversationId) {
+  // answered. Voicemail, busy and no answer all end as 'no-answer'. private: the volunteer's,
+  // so its conversation is deleted afterwards.
+  function follow(name, conversationId, { private: isPrivate = false } = {}) {
     calls[name] = conversationId;
     watching.set(conversationId, followCall({
       api,
@@ -114,22 +135,45 @@ export function createSwitchboard(config, {
         if (calls[name] === conversationId) calls[name] = null;
         tab.notify('call-ended', { conversationId, reason, result });
         log(reason === 'no-answer' ? `The ${name} call wasn't answered (${result || 'no result from ElevenLabs'})` : `The ${name} call ended`);
+        if (isPrivate) forgetCall(conversationId);
       },
     }));
   }
 
-  // The tab asks for a call: { kind, role, variables } → { conversationId }, which can be
-  // null. Who's called comes from people.json by role, so the tab can't dial any number.
-  tab.onRequest('place-call', async ({ kind, role, variables }) => {
-    if (!OUTGOING.includes(kind)) throw new Error(`The switchboard doesn't place ${kind} calls.`);
-    if (!dial) throw new Error('Calls need ELEVENLABS_API_KEY in switchboard/.env.');
-    const person = config.people?.[role];
+  /** The number a call may ring: the role's in people.json, or the volunteer's, if it's US or Canadian. */
+  function numberFor(kind, role, to) {
+    if (OUTGOING[kind] === 'volunteer') {
+      const number = northAmerican(to);
+      if (!number) throw new Error('Only a US or Canadian mobile number can be called.');
+      return number;
+    }
+    const person = config.people && Object.hasOwn(config.people, role) ? config.people[role] : null;
     if (!person?.phone) throw new Error(`people.json has no phone number for the ${role} person.`);
+    return person.phone;
+  }
+
+  // The tab asks for a call: { kind, role?, to?, variables } → { conversationId }, which can
+  // be null. The swap call rings a role from people.json; the approval call rings `to`, the
+  // volunteer's number, which is used to dial and then dropped.
+  tab.onRequest('place-call', async ({ kind, role, to, variables }) => {
+    if (!Object.hasOwn(OUTGOING, kind)) throw new Error(`The switchboard doesn't place ${kind} calls.`);
+    if (!dial) throw new Error('Calls need ELEVENLABS_API_KEY in switchboard/.env.');
+    const volunteer = OUTGOING[kind] === 'volunteer';
+    const number = numberFor(kind, role, to);
     if (calls[kind] && watching.has(calls[kind])) throw new Error("The last call hasn't finished yet. Try again in a moment.");
-    const { conversationId } = await dial({ kind, to: person.phone, variables: cleanVariables(variables) });
-    log(`Calling the ${role} person for the ${kind} call`);
-    if (conversationId) follow(kind, conversationId);
-    else log("ElevenLabs didn't say which conversation the call is, so its lines won't show. End call ends it on screen.");
+    let conversationId;
+    try {
+      ({ conversationId } = await dial({ kind, to: number, variables: cleanVariables(variables) }));
+    } catch (err) {
+      // ElevenLabs' refusal can repeat the number. The tab shows this on the projector.
+      throw new Error(maskPhones(err.message));
+    }
+    log(volunteer ? `Calling the volunteer for the ${kind} call` : `Calling the ${role} person for the ${kind} call`);
+    if (conversationId) follow(kind, conversationId, { private: volunteer });
+    else {
+      log("ElevenLabs didn't say which conversation the call is, so its lines won't show. End call ends it on screen.");
+      if (volunteer) log("Delete the volunteer's conversation by hand afterwards, in the ElevenLabs dashboard under Conversations.");
+    }
     return { conversationId };
   });
 
@@ -179,6 +223,7 @@ export function createSwitchboard(config, {
       });
     },
     close() {
+      if (forgetting.size) log(`Stopped before deleting the volunteer's conversation (${[...forgetting].join(', ')}). Delete it in the ElevenLabs dashboard, under Conversations.`);
       for (const w of watching.values()) w.stop();
       watching.clear();
       tab.close();
