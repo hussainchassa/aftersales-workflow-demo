@@ -33,7 +33,7 @@ You are a test.
 ## Settings
 
 \`\`\`json
-{ "name": "Test agent", "mcp_server": "Aftersales inbound",
+{ "name": "Test agent", "mcp_server": "Aftersales inbound", "fetch_initiation_data": true,
   "dynamic_variable_placeholders": { "opening_question": "How can I help?", "call_note": "A test." } }
 \`\`\`
 `;
@@ -67,6 +67,21 @@ describe('agent files', () => {
     assert.match(spec.firstMessage, /AI assistant\. \{\{opening_question\}\}$/);
     assert.match(spec.prompt, /\{\{call_note\}\}/);
     assert.deepEqual(spec.used.sort(), ['call_note', 'opening_question']);
+    assert.equal(spec.fetchInitiationData, true);
+    assert.equal(spec.voicemailDetection, false);
+  });
+
+  test('the swap agent file reads: voicemail detection, the inbound voice, no call-start webhook', () => {
+    const spec = readAgentFile(readFileSync(path.join(HOME, 'agents', 'swap.md'), 'utf8'), 'swap.md');
+    assert.equal(spec.mcpServer, 'Aftersales swap');
+    assert.deepEqual(spec.used.sort(), ['car', 'customer_title']);
+    assert.equal(spec.voicemailDetection, true);
+    assert.equal(spec.fetchInitiationData, false);
+    assert.equal(spec.voiceFrom, 'NADA Aftersales Inbound');
+    const body = agentPatch(spec, 'mcp_swap');
+    assert.equal(body.platform_settings.overrides.enable_conversation_initiation_client_data_from_webhook, false);
+    assert.equal(body.conversation_config.agent.prompt.built_in_tools.voicemail_detection.params.system_tool_type, 'voicemail_detection');
+    assert.equal(body.conversation_config.agent.prompt.built_in_tools.voicemail_detection.params.voicemail_message, undefined);
   });
 });
 
@@ -178,6 +193,40 @@ describe('setting up an agent', () => {
     const api = fakeApi({ agents: { agent_1: existing() }, drift: (a) => { a.conversation_config.tts.voice_id = 'default'; } });
     const r = await setupAgent(api, spec);
     assert.deepEqual(r.drift, [['voice_id', 'voice_1', 'default']]);
+  });
+
+  const SWAP_FILE = FILE.replace('"name": "Test agent"', '"name": "Swap test"').replace('"fetch_initiation_data": true,', '"voicemail_detection": true, "voice_from": "Test agent",');
+
+  test("a new agent with voice_from starts with that agent's voice, voice model, LLM and language", async () => {
+    const from = existing();
+    from.conversation_config.tts.model_id = 'tts_model_1';
+    const api = fakeApi({ agents: { agent_1: from } });
+    await setupAgent(api, readAgentFile(SWAP_FILE));
+    const [method, , body] = api.writes[0];
+    assert.equal(method, 'POST');
+    assert.deepEqual(body.conversation_config.tts, { voice_id: 'voice_1', model_id: 'tts_model_1' });
+    assert.equal(body.conversation_config.agent.prompt.llm, 'some-llm');
+    assert.equal(body.conversation_config.agent.language, 'en');
+    assert.ok(body.conversation_config.agent.prompt.built_in_tools.voicemail_detection);
+    assert.equal(body.platform_settings.overrides.enable_conversation_initiation_client_data_from_webhook, false);
+  });
+
+  test('with no agent to copy the voice from, a new one keeps the default and says so', async () => {
+    const api = fakeApi();
+    const said = [];
+    await setupAgent(api, readAgentFile(SWAP_FILE), { log: (l) => said.push(l) });
+    assert.equal(api.writes[0][2].conversation_config.tts, undefined);
+    assert.ok(said.some((l) => /pick one in the dashboard/.test(l)));
+  });
+
+  test('an update leaves a voicemail tool set up in the dashboard as it is', async () => {
+    const swap = existing();
+    swap.name = 'Swap test';
+    swap.conversation_config.agent.prompt.built_in_tools.voicemail_detection = { name: 'voicemail_detection', description: 'mine', params: { system_tool_type: 'voicemail_detection', voicemail_message: 'Call us back' } };
+    const api = fakeApi({ agents: { agent_1: swap } });
+    const r = await setupAgent(api, readAgentFile(SWAP_FILE));
+    assert.equal(api.writes[0][2].conversation_config.agent.prompt.built_in_tools.voicemail_detection.description, 'mine');
+    assert.deepEqual(r.drift, []);
   });
 
   test('a missing MCP server says to run npm start', async () => {

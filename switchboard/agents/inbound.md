@@ -83,13 +83,14 @@ This is a phone call:
 ## Settings
 
 What `npm run setup-agents` reads, besides the two blocks above. `mcp_server` is the MCP
-server's name in ElevenLabs. The placeholders stand in for `/call-start` on calls that don't
-use it.
+server's name in ElevenLabs. `fetch_initiation_data` has phone calls ask `/call-start` who's
+calling. The placeholders stand in for `/call-start` on calls that don't use it.
 
 ```json
 {
   "name": "NADA Aftersales Inbound",
   "mcp_server": "Aftersales inbound",
+  "fetch_initiation_data": true,
   "dynamic_variable_placeholders": {
     "opening_question": "How can I help?",
     "call_note": "This is a test call from the ElevenLabs dashboard, so nothing rang and you don't know who's calling yet. Call find_customer first, as always."

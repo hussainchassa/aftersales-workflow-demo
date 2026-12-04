@@ -28,7 +28,8 @@ export function configFrom(env, people = null) {
     host: env.HOST || '127.0.0.1',
     mcpSecret: env.MCP_SECRET,
     tabKey: env.TAB_KEY,
-    // Optional for `npm run serve`; with it, phone calls are watched (lib/monitor.js).
+    // Optional for `npm run serve`; with it, phone calls are watched (lib/monitor.js), and
+    // the swap call can be placed (lib/outbound.js).
     elevenLabsKey: env.ELEVENLABS_API_KEY || null,
     people,
   };

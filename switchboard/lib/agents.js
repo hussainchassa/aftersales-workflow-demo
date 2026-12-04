@@ -6,7 +6,16 @@
  * An agent file is markdown, with three fenced blocks under these headings:
  *   ## First message    the agent's first words
  *   ## System prompt    its prompt
- *   ## Settings         JSON: { name, mcp_server, dynamic_variable_placeholders }
+ *   ## Settings         JSON: { name, mcp_server, dynamic_variable_placeholders,
+ *                              fetch_initiation_data?, voicemail_detection?, voice_from? }
+ *
+ * fetch_initiation_data: a phone call asks the switchboard's /call-start who's calling
+ *                        (the inbound agent). Off unless true.
+ * voicemail_detection:   the agent hangs up, without a message, on reaching voicemail (an
+ *                        agent that phones people). Off unless true.
+ * voice_from:            a new agent starts with this agent's voice and LLM, so every call
+ *                        sounds like the same person. Only when it's made: after that, the
+ *                        voice is the dashboard's.
  */
 import { SetupError } from './elevenlabs.js';
 
@@ -36,17 +45,32 @@ export function readAgentFile(text, file = 'the agent file') {
   const unset = used.filter((v) => !(v in placeholders));
   if (unset.length) throw new SetupError(`${file}: give ${unset.map((v) => `{{${v}}}`).join(', ')} a placeholder in Settings.`);
 
-  return { name: settings.name, mcpServer: settings.mcp_server, firstMessage, prompt: prompt.trim(), placeholders, used };
+  return {
+    name: settings.name,
+    mcpServer: settings.mcp_server,
+    firstMessage,
+    prompt: prompt.trim(),
+    placeholders,
+    used,
+    fetchInitiationData: settings.fetch_initiation_data === true,
+    voicemailDetection: settings.voicemail_detection === true,
+    voiceFrom: settings.voice_from || null,
+  };
 }
 
 const END_CALL = { name: 'end_call', description: '', params: { system_tool_type: 'end_call' } };
+// No voicemail_message: on voicemail the agent hangs up, leaving nothing.
+const VOICEMAIL = { name: 'voicemail_detection', description: '', params: { system_tool_type: 'voicemail_detection' } };
 
 /**
  * The fields an agent file owns, as a PATCH body. `current` is the agent as it is (from
- * GET), or null for a new one: an End call tool set up in the dashboard is kept as it is.
+ * GET), or null for a new one: an End call or voicemail tool set up in the dashboard is
+ * kept as it is.
  */
 export function agentPatch(spec, mcpServerId, current = null) {
   const builtIn = current?.conversation_config?.agent?.prompt?.built_in_tools ?? {};
+  const tools = { end_call: builtIn.end_call || END_CALL };
+  if (spec.voicemailDetection) tools.voicemail_detection = builtIn.voicemail_detection || VOICEMAIL;
   return {
     name: spec.name,
     conversation_config: {
@@ -55,14 +79,14 @@ export function agentPatch(spec, mcpServerId, current = null) {
         prompt: {
           prompt: spec.prompt,
           mcp_server_ids: [mcpServerId],
-          built_in_tools: { end_call: builtIn.end_call || END_CALL },
+          built_in_tools: tools,
         },
         dynamic_variables: { dynamic_variable_placeholders: spec.placeholders },
       },
       conversation: { monitoring_enabled: true },
     },
     platform_settings: {
-      overrides: { enable_conversation_initiation_client_data_from_webhook: true },
+      overrides: { enable_conversation_initiation_client_data_from_webhook: spec.fetchInitiationData },
       privacy: { record_voice: false },
     },
   };
@@ -80,9 +104,10 @@ export function ownedFields(agent) {
     prompt: p.prompt,
     mcp_server_ids: p.mcp_server_ids,
     end_call: !!p.built_in_tools?.end_call,
+    voicemail_detection: !!p.built_in_tools?.voicemail_detection,
     dynamic_variable_placeholders: a.dynamic_variables?.dynamic_variable_placeholders,
     monitoring_enabled: c.conversation?.monitoring_enabled,
-    fetch_initiation_data: ps.overrides?.enable_conversation_initiation_client_data_from_webhook,
+    fetch_initiation_data: !!ps.overrides?.enable_conversation_initiation_client_data_from_webhook,
     record_voice: ps.privacy?.record_voice,
   };
 }
@@ -91,7 +116,7 @@ export function ownedFields(agent) {
 export function keptFields(agent) {
   const c = agent?.conversation_config ?? {};
   const p = c.agent?.prompt ?? {};
-  const others = Object.entries(p.built_in_tools ?? {}).filter(([k, v]) => v && k !== 'end_call').map(([k]) => k).sort();
+  const others = Object.entries(p.built_in_tools ?? {}).filter(([k, v]) => v && k !== 'end_call' && k !== 'voicemail_detection').map(([k]) => k).sort();
   return {
     voice_id: c.tts?.voice_id,
     tts_model: c.tts?.model_id,
@@ -120,11 +145,25 @@ export function shown(value) {
   return one.length > 70 ? `${one.slice(0, 67)}…` : one;
 }
 
-async function findAgent(api, name) {
+export async function findAgent(api, name) {
   const { agents = [] } = await api.get(`/v1/convai/agents?search=${encodeURIComponent(name)}&page_size=100`);
   const exact = agents.filter((a) => a.name === name);
   if (exact.length > 1) throw new SetupError(`ElevenLabs has ${exact.length} agents called "${name}" (${exact.map((a) => a.agent_id).join(', ')}). Rename or delete the extra ones.`);
   return exact[0] ?? null;
+}
+
+/**
+ * For a new agent: the voice, voice model, LLM and language of the agent called `name`,
+ * put into body. Says so if there's no such agent; the new one then has ElevenLabs' default.
+ */
+async function copyVoice(api, name, body, log) {
+  const from = await findAgent(api, name);
+  if (!from) { log(`There's no "${name}" agent to copy the voice from, so pick one in the dashboard.`); return; }
+  const c = (await api.get(`/v1/convai/agents/${from.agent_id}`)).conversation_config ?? {};
+  const cc = body.conversation_config;
+  if (c.tts?.voice_id) cc.tts = { voice_id: c.tts.voice_id, ...(c.tts.model_id ? { model_id: c.tts.model_id } : {}) };
+  if (c.agent?.prompt?.llm) cc.agent.prompt.llm = c.agent.prompt.llm;
+  if (c.agent?.language) cc.agent.language = c.agent.language;
 }
 
 async function findMcpServer(api, name) {
@@ -146,12 +185,14 @@ export async function setupAgent(api, spec, { check = false, log = () => {} } = 
   if (!found) {
     const body = agentPatch(spec, mcpServerId);
     const changed = changes({}, ownedFields(body));
+    const voice = spec.voiceFrom ? `, with the voice of "${spec.voiceFrom}"` : '';
     if (check) {
-      log(`"${spec.name}" doesn't exist yet. Without --check, it would be made.`);
+      log(`"${spec.name}" doesn't exist yet. Without --check, it would be made${voice}.`);
       return { agentId: null, created: false, changed, drift: [] };
     }
+    if (spec.voiceFrom) await copyVoice(api, spec.voiceFrom, body, log);
     const { agent_id: agentId } = await api.post('/v1/convai/agents/create', body);
-    log(`Made "${spec.name}" (${agentId}). Pick its voice in the dashboard.`);
+    log(`Made "${spec.name}" (${agentId})${body.conversation_config.tts ? voice : '. Pick its voice in the dashboard'}.`);
     return { agentId, created: true, changed, drift: [] };
   }
 

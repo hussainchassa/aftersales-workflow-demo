@@ -388,7 +388,7 @@ window.Call = (function () {
 
   /** Plays one call, inbound or outbound, through the same events and screens. */
   async function play(run, caller, direction, steps) {
-    Object.assign(S, { status: 'ringing', mode: 'script', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller });
+    Object.assign(S, { status: 'ringing', mode: 'script', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller, endedAs: null });
     emit('ringing', caller);
     await sleep(direction === 'outbound' ? PACE.ringOut : PACE.ringIn, run);
     S.status = 'live';
@@ -489,7 +489,7 @@ window.Call = (function () {
     S.speed = 1;
     beginStory(null, onReset);
     S.ctx = Object.assign({ kind, chosen: [], offer: [] }, context);
-    Object.assign(S, { status: 'ringing', mode: 'live', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller, via: via || null, endable: !!endable });
+    Object.assign(S, { status: 'ringing', mode: 'live', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller, via: via || null, endable: !!endable, endedAs: null });
     emit('ringing', caller);
     // A handle outlives its call: after a Reset or a newer call, it does nothing.
     const mine = () => run === S.run;
@@ -556,6 +556,25 @@ window.Call = (function () {
         emit('ended', s);
         if (answered) afterCall(S.ctx, caller).catch((err) => console.error(err));
       },
+      /**
+       * Nobody took the call (no answer, busy, voicemail), or it couldn't be placed. Nothing
+       * changes: no summary, no after-call steps, and a swap can be approved again.
+       *   title: for the call's badge, e.g. 'No answer'
+       *   why:   one sentence, e.g. "Mr. Hughes didn't answer."
+       */
+      unanswered(title, why) {
+        if (!on()) return;
+        // Voicemail detection can lag the agent's tools. If the swap went ahead, the call counts.
+        if (S.ctx.swapped) { handle.end(); return; }
+        const answered = S.status === 'live';
+        S.status = 'ended';
+        S.endedAt = now();
+        if (!answered) S.startedAt = S.endedAt;
+        S.endedAs = title;
+        if (answered) C().agentEnd(`${why} The AI agent hung up.`);
+        emit('ended', { title, lines: [why], noAnswer: true });
+        if (S.ctx.kind === 'swap' && S.ctx.swap) C().swapUnanswered(S.ctx.swap, why);
+      },
     };
     S.hangUp = endable ? () => {
       if (!on()) return;
@@ -610,7 +629,7 @@ window.Call = (function () {
     C().truncate(story.mark);
     S.status = 'idle';
     if (!story.replay) {
-      Object.assign(S, { story: null, caller: null, entries: [], speaking: null, startedAt: 0, endedAt: 0 });
+      Object.assign(S, { story: null, caller: null, entries: [], speaking: null, startedAt: 0, endedAt: 0, endedAs: null });
       emit('reset');
       window.App.showPlanner();
       if (story.onReset) story.onReset(wasOn);

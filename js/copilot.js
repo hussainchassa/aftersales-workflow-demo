@@ -1129,6 +1129,7 @@ window.Copilot = (function () {
       <div class="swap-moves"><b>If ${esc(b.title)} agrees</b><ul>
         <li>${esc(s.callerTitle)}: ${hhmm(s.booked.from[1])} → <b>${hhmm(from)}</b> with ${esc(s.moved.res)}, ${esc(s.moved.bay)}</li>
         <li>${esc(b.title)}: ${hhmm(b.from[1])} → ${esc(altList)}, whichever ${esc(b.title)} picks</li></ul></div>
+      ${m.state === 'pending' && m.note ? `<div class="sm swap-st swap-again">${esc(m.note)}</div>` : ''}
       ${m.state === 'pending' ? `<div class="swap-dead">${ic('clock', 'sm')}<span>Reply needed by ${hhmm(s.deadline)} today · <b data-swap-left="${m.id}">${timeLeft(m)}</b> left</span></div>
       <div class="c-acts"><button class="btn s p" data-a="swap-approve" data-m="${m.id}">${ic('phone', 'sm')} Approve and call ${esc(b.title)}</button><button class="btn s" data-a="swap-preview" data-m="${m.id}">Preview on planner</button><button class="btn s" data-a="swap-decline" data-m="${m.id}">Decline</button></div>` : `<div class="sm swap-st">${esc(status)}</div>`}
       <div class="safe">${ic('lock', 'sm')}Nothing is sent until you approve, and nothing moves unless ${esc(b.title)} says yes.</div></div>`;
@@ -1157,14 +1158,29 @@ window.Copilot = (function () {
     paint();
   }
 
-  /** The advisor's approval: only now does the agent phone the other customer. */
+  /**
+   * The advisor's approval: only now does the agent phone the other customer. In live mode,
+   * when they're played by a real person, the agent really phones them (Live.callSwap);
+   * otherwise the scripted call plays.
+   */
   async function approveSwap(id, opts) {
     const m = findMsg('swap', id);
     if (!m || m.state !== 'pending' || S.busy || S.agent) return null;
     m.state = 'calling';
+    m.note = null;
     window.Workshop.clearPreview();
     paint();
+    if (window.Live && window.Live.callsOut(m.swap)) return window.Live.callSwap(m.swap);
     return window.Call.startOutbound(m.swap, opts);
+  }
+
+  /** A swap call nobody took, or that was reset: the request waits again, saying why. */
+  function swapUnanswered(swap, why) {
+    const m = S.messages.find((x) => x.kind === 'swap' && x.swap === swap);
+    if (!m) return;
+    m.state = 'pending';
+    m.note = `${why} Nothing changed, so you can approve it again.`;
+    paint();
   }
 
   /** The outbound call reports back when it ends; a restarted call reports when its replay ends. */
@@ -1273,6 +1289,6 @@ window.Copilot = (function () {
   return { setMode, mode: () => S.mode, send, setOpen, newChat, jump, toggleSteps, isOpen: () => S.open, applyFilter, reopen, setContext, state: () => S.state, plan: () => S.plan, planChanged, applyPlan, undoPlan, formInput, bookingType, nextStep, toggleExtra, toggleMore, extrasMileage, findTechnician, book, previewBooking,
     agentBegin, agentEnd, agentStartBooking, setExtras, bookingInfo, bookingDays, callSummary, resetForCall, busy: () => S.busy,
     swapRequest, previewSwap, declineSwap, approveSwap, applySwap, notifyCustomer, swaps: () => S.messages.filter((m) => m.kind === 'swap'),
-    swapFinished, applyApproval, truncate, messageCount: () => S.messages.length,
+    swapFinished, swapUnanswered, applyApproval, truncate, messageCount: () => S.messages.length,
     referAcquisition, dismissAcquisition, toggleAcquisition, acquisitions: () => S.messages.filter((m) => m.kind === 'acquisition') };
 })();

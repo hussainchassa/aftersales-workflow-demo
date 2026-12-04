@@ -51,6 +51,18 @@ window.CallView = (function () {
     ringTimer = setTimeout(() => { if (st().status === 'ringing') el.innerHTML = ringHtml(caller, true); }, 1500 / st().speed);
   }
 
+  /** A call nobody took ends on the card itself, which stays a moment so the room sees why. */
+  function ringEnded(sum) {
+    const el = document.getElementById('call-ring');
+    if (!el || el.classList.contains('out')) return false;
+    const caller = st().caller;
+    el.innerHTML = `<div class="ring-top"><span class="ring-ic out">${ic('phone')}</span><div><b>${esc(sum.title)}</b><span>${esc(caller.name)} · ${esc(phoneOf(caller))}</span></div></div>
+      <div class="ring-acts"><span class="ring-agent">${esc(sum.lines[0] || '')}</span></div>`;
+    clearTimeout(ringTimer);
+    ringTimer = setTimeout(hideRing, 4000);
+    return true;
+  }
+
   function hideRing() {
     clearTimeout(ringTimer);
     const el = document.getElementById('call-ring');
@@ -75,7 +87,7 @@ window.CallView = (function () {
 
   function statusBadge() {
     const s = st();
-    if (s.status === 'ended') return `<span class="live off">Call ended</span>`;
+    if (s.status === 'ended') return `<span class="live off">${esc(s.endedAs || 'Call ended')}</span>`;
     if (s.paused) return `<span class="live paused">Paused</span>`;
     return `<span class="live">${s.status === 'ringing' ? 'Ringing' : 'Live'}</span>`;
   }
@@ -205,8 +217,9 @@ window.CallView = (function () {
   Call.on('paused', () => { if (onCall()) render(main()); sync(); });
   Call.on('caller', () => { if (onCall()) render(main()); sync(); });
   Call.on('reset', () => { hideRing(); stripGone = false; sync(); });
-  Call.on('ended', () => {
-    hideRing(); // A call that's never answered ends while it's still ringing.
+  Call.on('ended', (sum) => {
+    // A call that's never answered ends while it's still ringing.
+    if (!(sum && sum.noAnswer && ringEnded(sum))) hideRing();
     if (onCall()) render(main());
     sync();
     clearTimeout(stripTimer);

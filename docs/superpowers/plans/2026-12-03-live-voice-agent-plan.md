@@ -264,6 +264,48 @@ Until there's a phone number, the inbound agent is tried from its page in the El
   - Agreeing moves both appointments as one change.
   - Saying no changes nothing.
   - An unanswered call shows "No answer".
+- **Done 2026-12-04.** The roles in `people.json` have swapped since this was written. The swap customer is now the person whose number the Twilio trial was set up with, so it's already verified.
+  - **The real call:** the advisor approved the swap in live mode, and the swap customer's phone rang. Erin offered the two free times, and the customer chose Saturday at 8 AM. Both bookings moved as one change, and the swap card was marked done. The call lasted 54 seconds, and all 8 lines showed on screen.
+  - **Seen on that call:** the monitor connected as soon as the call was dialed, before anyone picked up. That confirms the choice below: an outgoing call counts as answered when its first line is spoken, not when the monitor connects.
+  - **Not tried on a real phone yet:** saying no, and a call nobody answers. Both are checked on the scenarios page and in a simulated call through the real tab.
+  - **Who places the call.** The tab owns the call:
+    - Approve shows "Calling …" at once.
+    - It then asks the switchboard for the call, with a new tab-to-switchboard request, `place-call`.
+    - The switchboard dials only the `swap` number in `people.json`, never a number the tab sends.
+  - **The switchboard** (`switchboard/lib/outbound.js`):
+    - It finds the swap agent by its name in `agents/swap.md`.
+    - It calls from the Twilio number: the only one imported, or `ELEVENLABS_PHONE_NUMBER_ID` if there are several.
+    - The phone rings for 30 seconds.
+    - Its variables are `customer_title` (the `spoken` name if there is one) and `car`.
+  - **Following the call:**
+    - The monitor shows its lines, as for an incoming call. It's started again if it gives up while the phone rings.
+    - The conversation is checked every 2 seconds for its end and `call_result`.
+    - The first line said answers the call on screen. The monitor connecting doesn't, because it can connect while the phone still rings.
+  - **No answer, busy, voicemail or failed** end the call as "No answer":
+    - It shows on the ring card for 4 seconds, and on the call's badge.
+    - Nothing runs after the call.
+    - The swap card goes back to waiting, with a note saying why, so it can be approved again.
+    - A call that can't be placed (no swap agent yet, say) shows "Couldn't call", the same way.
+  - **The swap agent** hangs up on voicemail without leaving a message, through ElevenLabs' voicemail detection tool.
+  - **Reset or End call while it rings,** before ElevenLabs has said which conversation it is: the call is hung up as soon as the switchboard replies. Reset also puts the swap card back to waiting.
+  - **Saying no** finishes the swap card ("The swap didn't go ahead, so nothing moved"), as in the scripted call.
+  - **`setup-agents`** now reads per-agent settings:
+    - "fetch initiation data" is on for the inbound agent only.
+    - Voicemail detection is on for the swap agent only.
+    - A new agent can start with another's voice and LLM (`voice_from`), so the swap call sounds like the same Erin.
+  - **Tests:**
+    - `npm test`: 98 of 98.
+    - The scenarios page: 86 checks. Two are new: the live swap call answered with a yes, then no answer, a call that couldn't be placed, voicemail, Reset while ringing, and a no.
+  - **`setup-agents` ran on 2026-12-04** and made "NADA Aftersales Swap". A second `--check` found nothing to change on either agent. Read back from ElevenLabs:
+    - The swap agent has the inbound agent's voice, voice model, LLM and language.
+    - Voicemail detection is on, with no message.
+    - Monitoring is on, "fetch initiation data" is off, and audio recording is off.
+    - The Twilio number supports outgoing calls, and stays assigned to the inbound agent. The outgoing call names the swap agent itself.
+  - **The real call was made on the Twilio trial,** so Twilio's trial message played first and asked for a key press before Erin spoke.
+  - **Chad's setup, all done:**
+    - `setup-agents` was run.
+    - Both agents keep conversations for 1 day, set under **Privacy**. `setup-agents` doesn't own that setting, so a later run leaves it alone.
+    - The Twilio account was upgraded from the trial on 2026-12-04. Outgoing calls no longer play the trial message, and the numbers called no longer need verifying.
 
 ## 9. The brake approval call, with a volunteer
 
@@ -280,7 +322,7 @@ Until there's a phone number, the inbound agent is tried from its page in the El
   - the number is dropped from the tab
   - the switchboard deletes the ElevenLabs conversation through the API
   - the name stays on screen until Reset or reload
-- **★ Chad:** upgrade the Twilio account before calling an unverified number.
+- **★ Chad:** upgrade the Twilio account before calling an unverified number. **Done 2026-12-04,** with step 8.
 - **Tests:**
   - the form's rules: consent required, number masked, US and Canadian numbers only
   - the number dropped at hang-up

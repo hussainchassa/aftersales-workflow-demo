@@ -592,6 +592,34 @@ async function dashboardTool(w, name, args = {}) {
 /** What a tool did on screen: the planner cards and the copilot's messages, to check nothing changed. */
 const footprint = (w) => JSON.stringify(w.Workshop.snapshot().cards) + w.Copilot.messageCount();
 
+const places = (sent) => sent.filter((m) => m.type === 'request' && m.method === 'place-call');
+const pause = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Approves the swap request as the advisor does, and answers the tab's place-call as the
+ * switchboard would: { result: { conversationId } } or { error: { message } }. Returns the
+ * request the tab sent, and what showed while the call was being placed. With no answer,
+ * the test replies itself, then awaits approving.
+ */
+async function approveLive(w, sent, req, answer) {
+  const n = places(sent).length;
+  const approving = w.Copilot.approveSwap(req.id);
+  for (let i = 0; i < 40 && places(sent).length === n; i++) await pause(25);
+  const ask = places(sent)[n];
+  if (!ask) return { ask: null, ringing: {}, approving };
+  const ringing = { status: w.Call.state().status, card: shown(w, '#call-ring'), state: req.state };
+  if (!answer) return { ask, ringing, approving };
+  await w.Live.receive(Object.assign({ type: 'reply', id: ask.id }, answer));
+  await approving;
+  return { ask, ringing, approving };
+}
+
+/** A tool call on the phone call 'id', as the switchboard relays one. Resolves with the result, or { error }. */
+async function phoneTool(w, id, name, args = {}) {
+  const r = await w.Live.receive({ type: 'request', id: ++liveId, method: 'tool', params: { conversationId: id, name, args } });
+  return r.error ? { error: r.error.message } : r.result;
+}
+
 const nextWeekday = (w, day) => { let n = w.AS.toN(TODAY) + 1; while (w.AS.dateOf(n).getUTCDay() !== day) n++; return w.AS.toIso(n); };
 
 const LIVE_TOOLS = [
@@ -688,6 +716,89 @@ const LIVE_TOOLS = [
     const card = w.Workshop.snapshot().cards.find((c) => c.id === `a${h.ctx.id}`);
     if (!slot.found || slot.swap_possible || !done.booked || !card || card.l1 !== 'NEW 123 - Honda Civic' || !/Jordan Lee/.test(card.l2)) fails.push(`booked ${card ? `${card.l1} / ${card.l2}` : 'nothing'}`);
     return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `Jordan Lee added, ${slot.technician} tomorrow at ${slot.time}, card "${card.l1}"` };
+  }],
+
+  ['Swap call, live: Approve phones the real person, and their yes moves both', async (w) => {
+    await w.Live.receive({ type: 'hello', people: PEOPLE });
+    const sent = [];
+    w.Live.watch((m) => sent.push(m));
+    await w.Call.start({ speed: 25 });
+    const req = w.Copilot.swaps()[0];
+    if (!req || req.swap.blocker.customer !== 'Ms. B. Example') return { ok: false, got: `Swap request ${req ? `with ${req.swap.blocker.customer}` : 'missing'}` };
+    const fails = [];
+    const before = w.Workshop.snapshot().cards;
+    const { ask, ringing } = await approveLive(w, sent, req, { result: { conversationId: 'out1' } });
+    if (!ask || JSON.stringify(ask.params) !== JSON.stringify({ kind: 'swap', role: 'swap', variables: { customer_title: 'Ms. Example', car: 'Toyota Camry SE' } })) fails.push(`place-call ${JSON.stringify(ask && ask.params)}`);
+    if (ringing.status !== 'ringing' || ringing.state !== 'calling' || !/Calling Ms\. B\. Example/.test(ringing.card)) fails.push(`while placing: ${ringing.status}, card "${ringing.card}", request ${ringing.state}`);
+    if (w.Call.state().direction !== 'outbound' || w.Call.state().via !== 'phone') fails.push('not an outgoing phone call');
+    await tell(w, 'call-line', { conversationId: 'out1', speaker: 'agent', text: 'Hi, is this Ms. Example? This is Erin, the AI assistant from Orlando service, calling about your Toyota Camry SE appointment.' });
+    await tell(w, 'call-line', { conversationId: 'out1', speaker: 'customer', text: 'Yes, speaking.' });
+    if (w.Call.state().status !== 'live' || w.App.view() !== 'call') fails.push(`first line: ${w.Call.state().status}, ${w.App.view()}`);
+    const opts = await phoneTool(w, 'out1', 'get_swap_options');
+    const moved = opts.error ? opts : await phoneTool(w, 'out1', 'answer_swap', { option: 1 });
+    if (!moved.moved) fails.push(`answer_swap ${moved.error || JSON.stringify(moved)}`);
+    const stray = await phoneTool(w, 'someone-else', 'get_swap_options');
+    if (!stray.error) fails.push("another conversation's tool ran");
+    await tell(w, 'call-ended', { conversationId: 'out1', reason: 'ended', result: 'answered' });
+    await pause();
+    const after = w.Workshop.snapshot().cards;
+    const b = after.find((c) => c.id === req.swap.blocker.id);
+    const p = after.find((c) => c.id === req.swap.moved.id);
+    const changed = after.filter((c) => JSON.stringify(c) !== JSON.stringify(before.find((x) => x.id === c.id))).map((c) => c.id);
+    if (req.state !== 'done' || !b || b.from[1] === 8 || !p || p.from[1] !== 8) fails.push(`after: request ${req.state}, Ms. Example ${b && b.from}, Mr. Example ${p && p.from}`);
+    if (changed.length !== 2) fails.push(`${changed.length} cards changed`);
+    if (sent.some((m) => m.event === 'call-hung-up')) fails.push('told the switchboard to hang up');
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `"${ringing.card.slice(0, 40)}…" while placed; ${opts.options.length} options; both moved (${moved.day} at ${moved.time}); request done` };
+  }],
+
+  ['Swap call, live: no answer, a failed call or Reset change nothing, and it can be approved again', async (w) => {
+    await w.Live.receive({ type: 'hello', people: PEOPLE });
+    const sent = [];
+    w.Live.watch((m) => sent.push(m));
+    await w.Call.start({ speed: 25 });
+    const req = w.Copilot.swaps()[0];
+    const fails = [];
+    const before = footprint(w);
+    const cardsBefore = JSON.stringify(w.Workshop.snapshot().cards);
+    const again = () => !!w.document.querySelector(`[data-a="swap-approve"][data-m="${req.id}"]`);
+
+    // Nobody picks up.
+    await approveLive(w, sent, req, { result: { conversationId: 'out2' } });
+    await tell(w, 'call-ended', { conversationId: 'out2', reason: 'no-answer', result: 'no_answer' });
+    await pause();
+    const s = w.Call.state();
+    if (s.status !== 'ended' || s.endedAs !== 'No answer' || !/No answer.*didn't answer/.test(shown(w, '#call-ring'))) fails.push(`no answer: ${s.status} ${s.endedAs}, card "${shown(w, '#call-ring')}"`);
+    if (req.state !== 'pending' || !/didn't answer\. Nothing changed, so you can approve it again/.test(req.note || '') || !again()) fails.push(`no answer: request ${req.state} "${req.note}"`);
+    if (footprint(w) !== before) fails.push('no answer changed something');
+
+    // The call can't be placed.
+    await approveLive(w, sent, req, { error: { message: "There's no swap agent yet." } });
+    if (req.state !== 'pending' || !/couldn't be placed\. There's no swap agent yet\./.test(req.note || '') || w.Call.state().endedAs !== "Couldn't call") fails.push(`failed call: request ${req.state} "${req.note}", ${w.Call.state().endedAs}`);
+
+    // Voicemail: the agent starts talking before it's detected.
+    await approveLive(w, sent, req, { result: { conversationId: 'out3' } });
+    await tell(w, 'call-line', { conversationId: 'out3', speaker: 'agent', text: 'Hi, is this Ms. Example?' });
+    await tell(w, 'call-ended', { conversationId: 'out3', reason: 'no-answer', result: 'voicemail' });
+    await pause();
+    if (shown(w, '.call-h .live') !== 'No answer' || !/went to voicemail/.test(req.note || '')) fails.push(`voicemail: badge "${shown(w, '.call-h .live')}", "${req.note}"`);
+
+    // Reset while it rings, before the switchboard has said which conversation it is: that call is hung up as soon as it has.
+    const { ask, approving } = await approveLive(w, sent, req, null);
+    await w.Call.restart();
+    await w.Live.receive({ type: 'reply', id: ask.id, result: { conversationId: 'out4' } });
+    await approving;
+    const hung = sent.filter((m) => m.event === 'call-hung-up').map((m) => m.data.conversationId);
+    if (hung.join() !== 'out4' || req.state !== 'pending' || !/reset/.test(req.note || '')) fails.push(`reset: hung up ${hung.join() || 'nothing'}, request ${req.state} "${req.note}"`);
+
+    // A no: the request is finished, and nothing moved.
+    await approveLive(w, sent, req, { result: { conversationId: 'out5' } });
+    await tell(w, 'call-line', { conversationId: 'out5', speaker: 'customer', text: "I'd rather keep my time." });
+    await phoneTool(w, 'out5', 'get_swap_options');
+    const no = await phoneTool(w, 'out5', 'answer_swap', { decline: true });
+    await tell(w, 'call-ended', { conversationId: 'out5', reason: 'ended', result: 'answered' });
+    await pause();
+    if (no.moved !== false || req.state !== 'failed' || again() || JSON.stringify(w.Workshop.snapshot().cards) !== cardsBefore) fails.push(`decline: ${JSON.stringify(no)}, request ${req.state}`);
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : 'No answer, a call that couldn\'t be placed and voicemail each left it approvable; Reset hung up the late call; a no finished it with nothing moved' };
   }],
 
   ['Swap call: the options, then a move', async (w) => {

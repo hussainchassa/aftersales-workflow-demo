@@ -16,6 +16,9 @@
  *     it, so its lines and its end arrive as events.
  *   - A conversation started from the ElevenLabs dashboard rings nothing, so its first
  *     find_customer starts the call on screen (dashboardCall).
+ *   - When the advisor approves a swap and the person in the way is a real one, the agent
+ *     really phones them (callSwap): the call shows as "Calling …" at once, and the
+ *     switchboard places it. Nobody answering ends it as "No answer", with nothing changed.
  *
  * Messages are JSON, as in switchboard/lib/tab.js:
  *   switchboard → tab  hello                    { people }
@@ -25,9 +28,12 @@
  *                      request tool             { conversationId?, name, args }  → what the agent hears (js/live-tools.js)
  *                      event   call-answered    { conversationId }
  *                      event   call-line        { conversationId, speaker: 'agent' | 'customer', text }
- *                      event   call-ended       { conversationId, reason? }
+ *                      event   call-ended       { conversationId, reason?, result? }
+ *                                               reason 'no-answer': nobody took the call, and
+ *                                               result says why: no_answer, busy, voicemail or failed
  *   tab → switchboard  event   call-reset       { conversationId, wasOn }  the advisor pressed Reset
  *                      event   call-hung-up     { conversationId }         the advisor pressed End call
+ *                      request place-call       { kind, role, variables }  → { conversationId } (can be null)
  */
 window.Live = (function () {
   'use strict';
@@ -101,6 +107,31 @@ window.Live = (function () {
     if (S.ws && S.ws.readyState === WebSocket.OPEN) S.ws.send(JSON.stringify(msg));
   }
 
+  /* ---------- asking the switchboard ---------- */
+
+  let asks = 0;
+  const asked = new Map();
+
+  /** Asks the switchboard for something. Resolves with its result, or rejects with its error. */
+  function request(method, params, timeoutMs = 30000) {
+    return new Promise((resolve, reject) => {
+      if (S.state !== 'on') { reject(new Error("The switchboard isn't connected.")); return; }
+      const id = `tab-${++asks}`;
+      const timer = setTimeout(() => { asked.delete(id); reject(new Error("The switchboard didn't answer in time.")); }, timeoutMs);
+      asked.set(id, { resolve, reject, timer });
+      send({ type: 'request', id, method, params });
+    });
+  }
+
+  function answered({ id, result, error }) {
+    const a = asked.get(id);
+    if (!a) return;
+    asked.delete(id);
+    clearTimeout(a.timer);
+    if (error) a.reject(new Error(error.message || 'The switchboard refused.'));
+    else a.resolve(result);
+  }
+
   /* ---------- story roles ---------- */
 
   /** The real people take over their story roles, once per page load. */
@@ -134,19 +165,27 @@ window.Live = (function () {
    * number (an incoming one). The reply tells the agent who it's talking to.
    *   via:     'phone' or 'dashboard', for the call view's footer
    *   endable: the call view offers End call, which hangs up (see Call.startLive)
+   *   context: what the call is about, e.g. { swap } (see Call.startLive)
+   *   onReset: also called if the advisor presses Reset
+   * An outgoing call learns its conversationId after it rings: S.call.conversationId is
+   * read when it's needed, not before.
    */
-  function ring({ conversationId, direction = 'inbound', number, role, kind, via, endable }) {
+  function ring({ conversationId, direction = 'inbound', number, role, kind, via, endable, context, onReset }) {
     if (window.Call.live()) return { accepted: false, reason: 'busy' };
     // A call can arrive on the Applications screen or in BI, where the copilot can't show.
     if (window.App.app() !== 'service') window.App.openApp('service');
     const known = role ? window.Vehicles.byRole(role) : window.Vehicles.lookupCaller(number);
     const caller = known || { name: 'New caller', title: 'Caller', phone: number || '', shownPhone: number ? window.Vehicles.masked(number) : 'Unknown number', unknown: true };
     const handle = window.Call.startLive({
-      caller, direction, kind: kind || (direction === 'inbound' ? 'inbound' : role), via, endable,
-      onReset: (wasOn) => reset(conversationId, wasOn),
-      onHangUp: () => send({ type: 'event', event: 'call-hung-up', data: { conversationId } }),
+      caller, direction, kind: kind || (direction === 'inbound' ? 'inbound' : role), via, endable, context,
+      onReset: (wasOn) => {
+        reset(handle.conversationId, wasOn);
+        if (onReset) onReset(wasOn);
+      },
+      onHangUp: () => { if (handle.conversationId) send({ type: 'event', event: 'call-hung-up', data: { conversationId: handle.conversationId } }); },
     });
     if (!handle) return { accepted: false, reason: 'busy' };
+    handle.conversationId = conversationId;
     S.call = handle;
     S.conversationId = conversationId;
     const car = known && known.car;
@@ -170,6 +209,49 @@ window.Live = (function () {
     const r = ring({ conversationId: `dashboard-${++dashboardCalls}`, direction: 'inbound', role: 'caller', via: 'dashboard', endable: true });
     if (!r.accepted) throw new Error("The advisor's screen is busy with another call. Tell the caller the service team will call them back, and end the call politely.");
     S.call.answer();
+  }
+
+  /* ---------- the swap call: the agent phones the person in the way ---------- */
+
+  const digits = (n) => String(n || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+
+  /** Whether approving this swap phones a real person: live, and they play the swap role. */
+  function callsOut(swap) {
+    const p = S.people && S.people.swap;
+    return S.state === 'on' && !!p && digits(p.phone) === digits(swap.blocker.phone);
+  }
+
+  // Why nobody took the call, from the switchboard's result.
+  const NOBODY = { busy: 'was busy', voicemail: 'went to voicemail', failed: "couldn't be reached" };
+
+  /**
+   * After the advisor approves a swap: shows "Calling …" at once, then asks the switchboard
+   * to place the call. Its lines and its end arrive as for an incoming call. If it can't be
+   * placed, or nobody answers, nothing changes and the swap can be approved again.
+   */
+  async function callSwap(swap) {
+    const again = (why) => window.Copilot.swapUnanswered(swap, why);
+    const r = ring({ conversationId: null, direction: 'outbound', role: 'swap', kind: 'swap', via: 'phone', endable: true, context: { swap }, onReset: () => again('The call was reset.') });
+    if (!r.accepted) { again('Another call is on screen.'); return null; }
+    const handle = S.call;
+    const who = r.caller;
+    const car = who.car ? `${who.car.make} ${who.car.model}` : 'car';
+    let reply;
+    try {
+      reply = await request('place-call', { kind: 'swap', role: 'swap', variables: { customer_title: who.call_them, car } });
+    } catch (err) {
+      if (handle.on()) handle.unanswered("Couldn't call", `The call couldn't be placed. ${err.message}`);
+      return null;
+    }
+    const id = (reply && reply.conversationId) || null;
+    // Reset or End call while the switchboard was dialling: hang the new call straight up.
+    if (!handle.on()) {
+      if (id) send({ type: 'event', event: 'call-hung-up', data: { conversationId: id } });
+      return null;
+    }
+    handle.conversationId = id;
+    S.conversationId = id;
+    return handle;
   }
 
   const REQUESTS = {
@@ -200,12 +282,18 @@ window.Live = (function () {
   const EVENTS = {
     'call-answered': (d) => { if (mine(d)) S.call.answer(); },
     'call-line': (d) => { if (mine(d)) S.call.line(d.speaker === 'agent' ? 'agent' : 'customer', String(d.text || '').trim()); },
-    'call-ended': (d) => { if (mine(d)) { S.call.end(); S.call = null; } },
+    'call-ended': (d) => {
+      if (!mine(d)) return;
+      if (d.reason === 'no-answer') S.call.unanswered('No answer', `${S.call.caller.title} ${NOBODY[d.result] || "didn't answer"}.`);
+      else S.call.end();
+      S.call = null;
+    },
   };
 
   /** One message from the switchboard. Resolves with the reply it sent, if any. */
   async function receive(msg) {
     if (msg.type === 'hello') { hello(msg.people); return null; }
+    if (msg.type === 'reply') { answered(msg); return null; }
     if (msg.type === 'event') {
       const fn = EVENTS[msg.event];
       if (fn) fn(msg.data || {});
@@ -236,7 +324,7 @@ window.Live = (function () {
   window.addEventListener('hashchange', () => { if (/[#&]key=/.test(location.hash)) begin(); });
 
   return {
-    receive, send,
+    receive, send, callsOut, callSwap,
     state: () => S.state,
     current: () => S.call,
     /** From the console: runs a tool on the call on screen, as the agent would. */

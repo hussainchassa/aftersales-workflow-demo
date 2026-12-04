@@ -7,7 +7,9 @@
  *                       { type: 'request', id, method, params } expects a reply
  *                       { type: 'event', event, data }          no reply
  *   tab → switchboard   { type: 'reply', id, result }           or { type: 'reply', id, error: { message } }
- *                       { type: 'event', event, data }          e.g. the advisor started a call
+ *                       { type: 'event', event, data }          e.g. the advisor pressed Reset
+ *                       { type: 'request', id, method, params } e.g. place-call, answered with a reply
+ *                                                               (onRequest says who answers)
  *
  * One tab at a time: a newer tab replaces the older one. The tab must send the tab key
  * (?key= on the WebSocket URL) or the connection is refused.
@@ -35,6 +37,7 @@ export class TabLink extends EventEmitter {
     this.ws = null;
     this.seq = 0;
     this.pending = new Map();
+    this.handlers = {};
     this.wss = new WebSocketServer({ noServer: true });
     // A dead tab (laptop asleep, network gone) is noticed within a minute.
     this.pinger = setInterval(() => {
@@ -95,6 +98,23 @@ export class TabLink extends EventEmitter {
       else wait.resolve(msg.result);
     } else if (msg.type === 'event') {
       this.emit('event', msg.event, msg.data);
+    } else if (msg.type === 'request') {
+      this.answer(msg);
+    }
+  }
+
+  /** Who answers the tab's requests: fn(params) resolves with the result, or throws. */
+  onRequest(method, fn) {
+    this.handlers[method] = fn;
+  }
+
+  async answer({ id, method, params }) {
+    const fn = this.handlers[method];
+    try {
+      if (!fn) throw new Error(`The switchboard doesn't handle "${method}".`);
+      this.send({ type: 'reply', id, result: await fn(params || {}) });
+    } catch (err) {
+      this.send({ type: 'reply', id, error: { message: err.message } });
     }
   }
 
