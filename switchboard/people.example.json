@@ -1,8 +1,9 @@
 {
-  "_about": "Copy this file to people.json (gitignored) and fill in the real people. Each takes over a story role. 'caller' phones in and takes Mr. Patel's place in the booking story; their car takes over his car's service history. 'swap' is phoned to move a booking and takes Ms. Hughes's place, with the Friday 8 AM booking. Leave a role out to keep the invented customer. Phone numbers can be written any way; only the digits are compared.",
+  "_about": "Copy this file to people.json (gitignored) and fill in the real people. Each takes over a story role. 'caller' phones in and takes Mr. Patel's place in the booking story; their car takes over his car's service history. 'swap' is phoned to move a booking and takes Ms. Hughes's place, with the Friday 8 AM booking. Leave a role out to keep the invented customer. Phone numbers can be written any way; only the digits are compared. 'spoken' is optional: how the agent says the title, spelled the way it sounds, for a name the voice gets wrong. The screens still show 'title'.",
   "caller": {
     "name": "Mr. A. Example",
     "title": "Mr. Example",
+    "spoken": "Mr. Ex-AM-pull",
     "phone": "(407) 555-0190",
     "car": { "plate": "ABC D12", "make": "Ford", "model": "Explorer XLT", "year": 2022 }
   },

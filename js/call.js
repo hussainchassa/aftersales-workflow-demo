@@ -478,16 +478,18 @@ window.Call = (function () {
    *   kind:      'inbound', 'swap' or 'approval': which tools the call can use, and its summary
    *   context:   what the call is about: { swap } for a swap call, { ro, finding, price } for an approval
    *   onReset:   called if the advisor presses Reset, with true if the call was still on
-   *   endable:   the call view offers End call, for calls whose end nobody tells us about
-   *              (the ElevenLabs dashboard's)
+   *   via:       'phone' or 'dashboard': where the call is, for the footer
+   *   endable:   the call view offers End call: the ElevenLabs dashboard never says when its
+   *              call ends, and a phone call's end only arrives while it's being watched
+   *   onHangUp:  called when the advisor presses End call, so a phone call hangs up too
    */
-  function startLive({ caller, direction, kind, context, onReset, endable }) {
+  function startLive({ caller, direction, kind, context, onReset, via, endable, onHangUp }) {
     if (S.status === 'ringing' || S.status === 'live') return null;
     const run = ++S.run;
     S.speed = 1;
     beginStory(null, onReset);
     S.ctx = Object.assign({ kind, chosen: [], offer: [] }, context);
-    Object.assign(S, { status: 'ringing', mode: 'live', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller, endable: !!endable });
+    Object.assign(S, { status: 'ringing', mode: 'live', direction, entries: [], speaking: null, startedAt: 0, endedAt: 0, paused: false, pausedAt: 0, pausedTotal: 0, caller, via: via || null, endable: !!endable });
     emit('ringing', caller);
     // A handle outlives its call: after a Reset or a newer call, it does nothing.
     const mine = () => run === S.run;
@@ -555,7 +557,11 @@ window.Call = (function () {
         if (answered) afterCall(S.ctx, caller).catch((err) => console.error(err));
       },
     };
-    S.hangUp = endable ? () => handle.end() : null;
+    S.hangUp = endable ? () => {
+      if (!on()) return;
+      handle.end();
+      if (onHangUp) onHangUp();
+    } : null;
     return handle;
   }
 

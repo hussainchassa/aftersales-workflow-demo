@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node start.js",
     "serve": "node server.js",
+    "setup-agents": "node setup-agents.js",
     "test": "node --test \"test/**/*.test.js\"",
     "tunnel-test": "node tunnel-test.js"
   },

@@ -194,7 +194,8 @@ window.Vehicles = (function () {
    * Live mode: a real person takes over a story role. Their car gets the story car's
    * service history and due items, so the story plays the same; only the name, number,
    * plate, make, model and year change. On screen, their number shows its last four
-   * digits only. Returns who had the role before, so their planner cards can follow.
+   * digits only. person.spoken, if given, is how the agent says their title, spelled the
+   * way it sounds. Returns who had the role before, so their planner cards can follow.
    */
   function castRole(role, person) {
     const c = CUSTOMERS.find((x) => x.role === role);
@@ -203,7 +204,7 @@ window.Vehicles = (function () {
     const car = person.car;
     const story = JSON.parse(JSON.stringify(CARS[c.reg]));
     CARS[car.plate] = Object.assign(story, { make: car.make, model: car.model, year: car.year || null, cast: true });
-    Object.assign(c, { name: person.name, title: person.title, phone: person.phone, shownPhone: masked(person.phone), reg: car.plate });
+    Object.assign(c, { name: person.name, title: person.title, spoken: person.spoken || null, phone: person.phone, shownPhone: masked(person.phone), reg: car.plate });
     return before;
   }
 

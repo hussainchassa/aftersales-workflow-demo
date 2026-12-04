@@ -789,6 +789,64 @@ const LIVE_TOOLS = [
     return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `Refused before find_customer; ${who.name} on a dashboard call; booked ${done.day} at ${done.time}; End call gave the summary and the swap request; refused after` };
   }],
 
+  ['Phone call: rings from the webhook, shows its lines, End call hangs up', async (w) => {
+    await w.Live.receive({ type: 'hello', people: PEOPLE });
+    const sent = [];
+    w.Live.watch((m) => sent.push(m));
+    const fails = [];
+    // As switchboard/lib/callstart.js rings it, then as the monitor reports it.
+    const r = (await ring(w, { conversationId: 'p1', direction: 'inbound', number: '+14075550190', via: 'phone', endable: true })).result;
+    if (!r.accepted || r.caller.title !== 'Mr. Example') fails.push(`ring ${JSON.stringify(r)}`);
+    await tell(w, 'call-answered', { conversationId: 'p1' });
+    await tell(w, 'call-line', { conversationId: 'p1', speaker: 'agent', text: 'Thanks for calling Orlando service. This is Erin, the AI assistant. Am I speaking with Mr. Example?' });
+    await tell(w, 'call-line', { conversationId: 'p1', speaker: 'customer', text: "Yes, it's me. My Explorer needs a major service on Friday, early if you can." });
+    const buttons = [...w.document.querySelectorAll('.call-f button')].map((b) => b.textContent.trim());
+    if (buttons.join() !== 'End call,Reset' || !shown(w, '.call-f').includes('Live phone call')) fails.push(`footer ${buttons.join(', ')} "${shown(w, '.call-f')}"`);
+    const tool = async (name, args = {}) => {
+      const res = await w.Live.receive({ type: 'request', id: ++liveId, method: 'tool', params: { conversationId: 'p1', name, args } });
+      return res.error ? { error: res.error.message } : res.result;
+    };
+    const who = await tool('find_customer');
+    const start = who.error ? who : await tool('start_booking', { job_type: 'major service', day: 'Friday', preferred_time: 'first thing' });
+    const slot = start.error ? start : await tool('find_slot', { accepted_extras: start.extras_worth_offering.map((x) => x.id) });
+    const done = slot.error ? slot : await tool('confirm_booking', { log_preferred_time: true });
+    if (!done.booked || !done.preferred_time_logged) fails.push(`booking ${done.error || JSON.stringify(done)}`);
+    // On the planner, the strip shows the last thing said, not what the agent did.
+    if (!shown(w, '#call-strip').includes('early if you can')) fails.push(`strip "${shown(w, '#call-strip')}"`);
+    w.document.querySelector('#call-strip [data-a="call-end"]').click();
+    await new Promise((res) => setTimeout(res, 50));
+    const hungUp = sent.filter((m) => m.type === 'event' && m.event === 'call-hung-up');
+    if (hungUp.length !== 1 || hungUp[0].data.conversationId !== 'p1') fails.push(`told the switchboard ${JSON.stringify(hungUp)}`);
+    if (w.Call.state().status !== 'ended' || !w.Copilot.swaps()[0]) fails.push(`after End call: ${w.Call.state().status}, swap request ${w.Copilot.swaps()[0] ? 'logged' : 'missing'}`);
+    const late = await tool('find_slot');
+    if (!/isn't on screen any more/.test(late.error || '')) fails.push(`after the end: ${late.error || 'it ran'}`);
+    // The next call ends from the phone's side: nothing to tell the switchboard.
+    await ring(w, { conversationId: 'p2', direction: 'inbound', number: '+13215550000', via: 'phone', endable: true });
+    await tell(w, 'call-answered', { conversationId: 'p2' });
+    await tell(w, 'call-ended', { conversationId: 'p2' });
+    if (w.Call.state().status !== 'ended' || sent.filter((m) => m.event === 'call-hung-up').length !== 1) fails.push('p2 didn\'t end from the phone');
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : `${r.caller.title} rang as a phone call; booked ${done.day} at ${done.time} with the swap logged; End call ended it and hung up the phone; the next call ended from the phone` };
+  }],
+
+  ['Phone call from the Applications screen, or BI, opens Service with the copilot', async (w) => {
+    const fails = [];
+    const chatShown = () => w.getComputedStyle(w.document.getElementById('chat')).display !== 'none';
+    const check = (from) => {
+      if (w.App.app() !== 'service' || w.document.body.classList.contains('at-launcher') || w.Copilot.mode() !== 'service') fails.push(`${from}: app ${w.App.app()}, copilot ${w.Copilot.mode()}`);
+      if (w.App.view() !== 'call' || !chatShown()) fails.push(`${from}: view ${w.App.view()}, copilot ${chatShown() ? 'shown' : 'HIDDEN'}`);
+    };
+    w.App.showLauncher();
+    await ring(w, { conversationId: 'a1', direction: 'inbound', number: '+13215550000', via: 'phone', endable: true });
+    await tell(w, 'call-answered', { conversationId: 'a1' });
+    check('Applications');
+    await tell(w, 'call-ended', { conversationId: 'a1' });
+    w.App.openApp('bi');
+    await ring(w, { conversationId: 'a2', direction: 'inbound', number: '+13215550000', via: 'phone', endable: true });
+    await tell(w, 'call-answered', { conversationId: 'a2' });
+    check('BI');
+    return { ok: !fails.length, got: fails.length ? `Failed: ${fails.join('; ')}` : 'From Applications and from BI, the call opened Service, with the call view and the copilot showing' };
+  }],
+
   ['Dashboard call: the next conversation starts afresh', async (w) => {
     const fails = [];
     await dashboardTool(w, 'find_customer');

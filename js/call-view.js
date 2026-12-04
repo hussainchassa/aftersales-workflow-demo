@@ -85,15 +85,19 @@ window.CallView = (function () {
     return `<div class="call-f"><button class="btn s" data-a="call-pause" ${s.status === 'ended' ? 'disabled' : ''}>${ic(s.paused ? 'play' : 'pause', 'sm')} ${s.paused ? 'Resume' : 'Pause'}</button><button class="btn s" data-a="call-restart">${ic('restart', 'sm')} Restart</button><span class="sp"></span><span class="muted">Simulated call. No sound.</span></div>`;
   }
 
+  const VIA = { phone: 'Live phone call', dashboard: 'Live call from the ElevenLabs dashboard' };
+
   /**
    * A real call can't be paused or replayed. Reset puts the schedule back as it was before it.
-   * The ElevenLabs dashboard doesn't say when its call ends, so its calls also get End call.
+   * The ElevenLabs dashboard doesn't say when its call ends, and a phone call's end only
+   * arrives while the switchboard can watch it, so both also get End call.
    */
   function liveFooter() {
     const s = st();
     const on = s.status !== 'ended';
-    const end = s.endable && on ? `<button class="btn s" data-a="call-end" title="End the call here, as if the caller hung up: the summary and the after-call steps follow">${ic('phone', 'sm')} End call</button>` : '';
-    return `<div class="call-f">${end}<button class="btn s" data-a="call-restart" title="${on ? 'End the call and put everything back as it was before it' : 'Put everything back as it was before the call'}">${ic('restart', 'sm')} Reset</button><span class="sp"></span><span class="muted">${s.endable ? 'Live call from the ElevenLabs dashboard' : 'Live call'}</span></div>`;
+    const endTitle = s.via === 'phone' ? 'Hang up the phone call: the summary and the after-call steps follow' : 'End the call here, as if the caller hung up: the summary and the after-call steps follow';
+    const end = s.endable && on ? `<button class="btn s" data-a="call-end" title="${endTitle}">${ic('phone', 'sm')} End call</button>` : '';
+    return `<div class="call-f">${end}<button class="btn s" data-a="call-restart" title="${on ? 'End the call and put everything back as it was before it' : 'Put everything back as it was before the call'}">${ic('restart', 'sm')} Reset</button><span class="sp"></span><span class="muted">${VIA[s.via] || 'Live call'}</span></div>`;
   }
 
   function render(mount) {
@@ -163,7 +167,7 @@ window.CallView = (function () {
   function stripHtml() {
     const s = st();
     const last = [...s.entries].reverse().find((e) => e.kind === 'line');
-    // A dashboard call has no spoken lines on screen, so its strip shows what the agent last did.
+    // A dashboard call has no spoken lines on screen (nor a phone call nobody can watch), so its strip shows what the agent last did.
     const act = !last && s.endable && [...s.entries].reverse().find((e) => e.kind === 'action');
     const line = s.speaking ? `<span class="tx-speaking ${s.speaking}"><i></i><i></i><i></i></span><span>${esc(who(s.speaking))} is speaking</span>`
       : last ? `<b>${esc(who(last.speaker))}:</b> <span class="strip-t">${esc(last.text)}</span>`

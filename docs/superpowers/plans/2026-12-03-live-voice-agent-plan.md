@@ -216,6 +216,42 @@ Until there's a phone number, the inbound agent is tried from its page in the El
   - He books Friday with extras, and the screens match what was said.
   - Asking for 8 AM logs the swap request.
   - With the tab closed, the agent ends the call politely.
+- **Done 2026-12-04.** Chad called the Twilio number from his phone, and it all worked: Erin greeted him by name, and the call booked and logged the swap request.
+  - **Found on that call:** it arrived while the prototype was on the Applications screen. The call view opened, but that screen's page style kept the copilot panel and the menu hidden. So the room would have seen the transcript, but not the copilot filling in the booking. **Fixed:** a live call that rings anywhere outside Service, on the Applications screen or in BI, opens Service first. The scenarios page checks it, and now has 84 checks.
+  - **`/call-start`** (`switchboard/lib/callstart.js`) rings the tab and replies with two variables, `opening_question` and `call_note`:
+    - A number on file hears "Am I speaking with Mr. Example?"
+    - A number not on file hears "How can I help?"
+    - With no tab, another call on screen, or no answer, the agent apologizes. Its call note says to use only `end_call`.
+  - **Changed from the plan above:**
+    - Only two variables are sent. The date is already in the prompt, and `find_customer` gives the name and car.
+    - The tab gets 2 seconds, not 1. ElevenLabs waits anyway, and a background tab can be slow.
+  - **The monitor** (`switchboard/lib/monitor.js`):
+    - ElevenLabs accepts the socket first, then closes it with a reason. So a call counts as watched once its first event arrives.
+    - It tries every second for 30 seconds, and stops at once if monitoring is off.
+    - The socket closing is the end of the call. The lines are never logged.
+  - **End call and Reset on screen hang up the phone,** through a `call-hung-up` event and ElevenLabs' `end_call` command. Phone calls offer End call too, in case monitoring doesn't work.
+  - **`npm run setup-agents`** (`switchboard/lib/agents.js`) makes or updates the agents from `switchboard/agents/*.md`.
+    - It sets only these:
+      - the name, first message and prompt
+      - the MCP server and End call
+      - the variables' placeholders, for dashboard test calls
+      - monitoring on, "fetch initiation data" on, and audio recording off
+    - The voice and LLM stay as picked in the dashboard.
+    - `--check` changes nothing and lists what would change.
+    - After an update, it checks that ElevenLabs took every change and that nothing else moved.
+    - It finds agents by name, so no ids are stored.
+    - Only the inbound agent so far. Swap and approval come with steps 8 and 9.
+  - **The first message names Erin as "the AI assistant" again.** The version pasted into the dashboard had dropped it.
+  - **Monitoring works on this account,** though the docs say Enterprise. Before `setup-agents`, the monitor was refused as "not enabled for this agent". After it, the monitor connects, and its first message is `{"type":"connected","error":null}`. A call counts as watched from that message. Without monitoring, the call would still work, but its lines wouldn't show and End call would end it.
+  - **`setup-agents` ran on 2026-12-04,** and a second `--check` found nothing to change.
+  - **Tests:**
+    - `npm test`: 75 of 75.
+    - The scenarios page: 83 of 83.
+    - A simulated call against the real tab: a throwaway switchboard with made-up secrets, and a stand-in for the monitor. It booked Friday 9:30 AM with extras, logged the 8 AM swap request, and ended from the phone's side.
+  - **Chad's setup, all done:**
+    - `setup-agents` was run.
+    - The Twilio number is imported and assigned to "NADA Aftersales Inbound".
+    - `people.json` has his details, with `spoken` set so Erin says his name the way he does.
 
 ## 8. The swap call
 

@@ -12,18 +12,22 @@
  *   - A "Live" marker shows in the top bar.
  *   - Calls arrive as messages and drive Call.startLive(), so the screens show a real
  *     call exactly as they show a scripted one.
+ *   - A phone call rings through the switchboard's call-start webhook, which then watches
+ *     it, so its lines and its end arrive as events.
  *   - A conversation started from the ElevenLabs dashboard rings nothing, so its first
  *     find_customer starts the call on screen (dashboardCall).
  *
  * Messages are JSON, as in switchboard/lib/tab.js:
  *   switchboard → tab  hello                    { people }
- *                      request call-ringing     { conversationId, direction, number?, role?, kind? }
- *                                               → { accepted: true, caller } or { accepted: false, reason }
+ *                      request call-ringing     { conversationId, direction, number?, role?, kind?, via?, endable? }
+ *                                               → { accepted: true, caller: { name, title, call_them, car } | null }
+ *                                                 or { accepted: false, reason }
  *                      request tool             { conversationId?, name, args }  → what the agent hears (js/live-tools.js)
  *                      event   call-answered    { conversationId }
  *                      event   call-line        { conversationId, speaker: 'agent' | 'customer', text }
  *                      event   call-ended       { conversationId, reason? }
  *   tab → switchboard  event   call-reset       { conversationId, wasOn }  the advisor pressed Reset
+ *                      event   call-hung-up     { conversationId }         the advisor pressed End call
  */
 window.Live = (function () {
   'use strict';
@@ -128,14 +132,19 @@ window.Live = (function () {
   /**
    * A call is starting. Who it's with comes from the role (an outgoing call) or the
    * number (an incoming one). The reply tells the agent who it's talking to.
+   *   via:     'phone' or 'dashboard', for the call view's footer
+   *   endable: the call view offers End call, which hangs up (see Call.startLive)
    */
-  function ring({ conversationId, direction = 'inbound', number, role, kind, endable }) {
+  function ring({ conversationId, direction = 'inbound', number, role, kind, via, endable }) {
     if (window.Call.live()) return { accepted: false, reason: 'busy' };
+    // A call can arrive on the Applications screen or in BI, where the copilot can't show.
+    if (window.App.app() !== 'service') window.App.openApp('service');
     const known = role ? window.Vehicles.byRole(role) : window.Vehicles.lookupCaller(number);
     const caller = known || { name: 'New caller', title: 'Caller', phone: number || '', shownPhone: number ? window.Vehicles.masked(number) : 'Unknown number', unknown: true };
     const handle = window.Call.startLive({
-      caller, direction, kind: kind || (direction === 'inbound' ? 'inbound' : role), endable,
+      caller, direction, kind: kind || (direction === 'inbound' ? 'inbound' : role), via, endable,
       onReset: (wasOn) => reset(conversationId, wasOn),
+      onHangUp: () => send({ type: 'event', event: 'call-hung-up', data: { conversationId } }),
     });
     if (!handle) return { accepted: false, reason: 'busy' };
     S.call = handle;
@@ -143,7 +152,7 @@ window.Live = (function () {
     const car = known && known.car;
     return {
       accepted: true,
-      caller: known ? { name: known.name, title: known.title, car: car ? { plate: car.reg, make: car.make, model: car.model, year: car.modelYear } : null } : null,
+      caller: known ? { name: known.name, title: known.title, call_them: known.spoken || known.title, car: car ? { plate: car.reg, make: car.make, model: car.model, year: car.modelYear } : null } : null,
     };
   }
 
@@ -158,13 +167,13 @@ window.Live = (function () {
   const fromDashboard = () => /^dashboard-/.test(S.conversationId || '');
   function dashboardCall() {
     if (S.call && S.call.on() && fromDashboard()) S.call.end();
-    const r = ring({ conversationId: `dashboard-${++dashboardCalls}`, direction: 'inbound', role: 'caller', endable: true });
+    const r = ring({ conversationId: `dashboard-${++dashboardCalls}`, direction: 'inbound', role: 'caller', via: 'dashboard', endable: true });
     if (!r.accepted) throw new Error("The advisor's screen is busy with another call. Tell the caller the service team will call them back, and end the call politely.");
     S.call.answer();
   }
 
   const REQUESTS = {
-    'call-ringing': ({ endable, ...params }) => ring(params),
+    'call-ringing': (params) => ring(params),
 
     /**
      * One of the agent's tools, relayed from an MCP endpoint. The result is what the agent

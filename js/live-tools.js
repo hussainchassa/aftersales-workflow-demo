@@ -184,7 +184,7 @@ window.LiveTools = (function () {
             .filter((x) => x.phone && digits(x.phone) === digits(c.phone) && x.from[0] >= s.today)
             .map((x) => ({ day: dayWords(x.from[0]), time: W().spokenTime(x.from[1]), job: (x.job || x.l2.split(' - ')[1] || x.l2).toLowerCase() }));
           return {
-            found: true, name: c.name, call_them: c.title,
+            found: true, name: c.name, call_them: c.spoken || c.title,
             cars: car ? [{ plate: car.reg, make: car.make, model: car.model, year: car.modelYear }] : [],
             upcoming_bookings: upcoming,
           };
